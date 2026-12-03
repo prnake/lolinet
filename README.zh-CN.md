@@ -79,7 +79,7 @@ lolinet cli …                         # 原版 easytier-cli（lolinet core …
 
 ## 怎么连起来的
 
-内核是 [EasyTier](https://github.com/EasyTier/EasyTier)，打了三个小补丁。外面这层（命令行、准入站、配对、控制台、公开探针）是和 Claude 一起 vibe coding 写出来的。
+内核是 [EasyTier](https://github.com/EasyTier/EasyTier)，打了四个小补丁。外面这层（命令行、准入站、配对、控制台、公开探针）是和 Claude 一起 vibe coding 写出来的。
 
 ```
 设备 ──wss 443，自定义 SNI──▶ relay ◀── tcp / udp 两两互联 ──▶ relay ◀──▶ relay …
