@@ -166,7 +166,7 @@ relay 和设备签名（HMAC）后把状态报给准入站，准入站首页展�
 | 路径 | 内容 |
 | :-- | :-- |
 | [`lolinet/`](lolinet/README.md) | `lolinet` 命令行的源码、`build.sh`、发布清单生成脚本 |
-| `easytier/`、`patches/` | 钉住的 EasyTier 版本、三个补丁、实测脚本 |
+| `easytier/`、`patches/` | 钉住的 EasyTier 版本、四个补丁、实测脚本 |
 | `join/` | 准入站：Cloudflare Worker、`install.sh`、`deploy.py` |
 | `scripts/` | `pair.py` 出配对码，`revoke.py` 吊销，`device_config.py` 渲染配置 |
 | `probe/` | relay 的公开探针上报（只用 Python 标准库）。设备的探针编在 `lolinet` 里（`lolinet probe`，格式和签名相同） |
