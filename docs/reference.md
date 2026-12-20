@@ -181,6 +181,21 @@ Optional. `device_config.py` renders configs for devices listed here; `pair.py` 
 | `peers` | Relays to connect to |
 | `transport` | `wss` (default) or `tcp` for stock EasyTier without the SNI patch |
 
+### `links`
+
+Optional. Each entry is an underlay path between two nodes (a dedicated line, or two machines that can reach each other on private addresses). Public relay peers stay in place. The patched kernel uses `cost_ms` as the routing cost of that connection.
+
+| Key | |
+| :-- | :-- |
+| `a`, `b` | Node names. A relay, or a device whose rendered config should dial the underlay |
+| `a_dials` | Address `a` uses to reach `b` |
+| `b_dials` | Address `b` uses to reach `a` |
+| `port` | EasyTier port on that address. Default `11010` |
+| `latency_ms` | Routing cost in milliseconds. Smaller wins. Omit it to use the measured latency and loss |
+| `priority` | Used only when `latency_ms` is absent. Smaller wins, and the number is the cost |
+
+`scripts/device_config.py` and the manager add these peers when the device name is in `links`. `scripts/relay_config.py --name` prints a relay's public peers, underlay peers, and `latency_first = true`. Copy `links` into the manager's `config.json` as well, or invited devices will not get the underlay peers. Relays need `latency_first = true`, otherwise a one-hop public path still wins over a cheaper path through another relay.
+
 ## Environment variables
 
 | Variable | Used by | |
@@ -219,6 +234,7 @@ Run them with `uv run`; each declares its own dependencies.
 | `scripts/pair.py new --name N [--ip IP] [options]` | Sign a credential, render the config, encrypt it with a new pairing code, store it in KV. Without `--ip`: the address a device of that name had, else the first free one in `--pool desktop\|userspace\|server` (default `desktop`). Options: `--peers`, `--ttl-days` (365), `--code-minutes` (15, max 1440), `--socks HOST:PORT`, `--transport wss\|tcp`, `--no-probe`, `--location CITY`, `--out FILE` (write the config instead of making a code) |
 | `scripts/revoke.py NAME SOCKS\|- [CREDENTIAL_ID]` | Revoke the device's latest credential (or the one given) and remove it from the registry |
 | `scripts/device_config.py --name N --out FILE [--cred ID] [--by-name]` | Render a config for a device in `nodes.yaml` from a saved credential |
+| `scripts/relay_config.py --name N` | Print a relay's `[[peer]]` list, including `links`, and `latency_first = true` |
 | `join/deploy.py worker` | Upload the Worker with its bindings, attach the custom domains, turn off `workers.dev` |
 | `join/deploy.py site` | Upload `web/dist-probe/` as the join site's home page |
 | `join/deploy.py release DIR` | Upload `lolinet-*` and `easytier-*` packages, then `dl/lolinet.json` |
@@ -233,6 +249,7 @@ Run them with `uv run`; each declares its own dependencies.
 | `lolinet/build.sh` | Build `lolinet` for this machine (`TARGET`, `FEATURES` to cross-compile) |
 | `lolinet/release.py DIR` | Write `lolinet.json` next to four `lolinet-*` packages |
 | `easytier/check_sni.py PATH` | Start a fake relay and check that `easytier-core` sends the right SNI |
+| `easytier/check_route_cost.py PATH` | Three loopback nodes: a two-hop path with lower `cost_ms` must beat a direct path with a higher cost |
 | `sudo lolinet/check_probe.py PATH` | Install the built-in probe from this `lolinet` for real and check it end to end. Changes system services; meant for CI runners |
 
 ## Join site

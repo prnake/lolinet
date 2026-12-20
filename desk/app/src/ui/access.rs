@@ -265,6 +265,7 @@ fn sections(model: &Entity<Model>, h: &HostState, info: &AccessInfo, now: u64) -
                         div()
                             .text_size(T_SM)
                             .text_color(fg3())
+                            .whitespace_normal()
                             .child("还没有设备配对。别的电脑在侧栏「网里的设备」里点「连接」，这里会弹框问你；或者点右上角「新配对码」。"),
                     ),
                 )

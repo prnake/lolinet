@@ -607,7 +607,7 @@ impl Model {
         };
         h.retry.due = None;
         h.epoch += 1;
-        h.error.clear();
+        // 重连期间留着上一次的错误，免得界面闪成空白
         let epoch = h.epoch;
         let Some(fp) = hex::decode(&h.fingerprint)
             .ok()

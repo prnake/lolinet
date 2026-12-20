@@ -44,7 +44,7 @@ $(MIHOMO_BIN):
 
 ifneq ($(filter darwin-%,$(GHOSTTY_PLATFORM)),)
 desk-app: $(GHOSTTY_LIB) $(MIHOMO_BIN)
-	cd desk && cargo build --locked --release -p lolidesk-app -p lolidesk
+	cd desk && LOLIDESK_VERSION=$(DESK_VERSION) cargo build --locked --release -p lolidesk-app -p lolidesk
 	MIHOMO=$(MIHOMO_BIN) sh desk/scripts/bundle-app.sh desk/target/release/lolidesk-app desk/target/release/lolidesk $(GHOSTTY_LIB) desk/app-out
 else
 # Linux: the same layout as the release package (lolidesk, libghostty-vt.so, BUILD-INFO, lolidesk-app,

@@ -66,10 +66,10 @@ fn display_mode(id: u32, points: (u32, u32)) -> ((u32, u32), u16) {
 }
 
 fn ensure_permission() -> Result<()> {
+    // 只查、不弹框。系统授权框留给用户点「在主机上打开设置」时再出。
     if unsafe { CGPreflightScreenCaptureAccess() } {
         return Ok(());
     }
-    unsafe { CGRequestScreenCaptureAccess() };
     bail!("没有屏幕录制权限：系统设置 → 隐私与安全性 → 屏幕录制，勾上 lolidesk（或启动它的终端），然后重启服务（lolidesk host install）")
 }
 

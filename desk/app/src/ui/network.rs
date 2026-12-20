@@ -345,7 +345,11 @@ fn headline(st: &Status) -> Div {
             "lolinet 没在运行。".to_string(),
             "终端里跑 sudo lolinet restart 再看。".to_string(),
         ),
-        Kernel::Missing | Kernel::NotJoined => (
+        Kernel::Missing => (
+            "这台电脑还没装 lolinet。".to_string(),
+            "粘贴配对命令，安装时会一起入网。".to_string(),
+        ),
+        Kernel::NotJoined => (
             "这台电脑还不在网里。".to_string(),
             "粘贴别人给的配对命令，就能进来。".to_string(),
         ),

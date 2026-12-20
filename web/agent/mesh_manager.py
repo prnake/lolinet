@@ -214,6 +214,28 @@ def q(s: str) -> str:
     return json.dumps(s, ensure_ascii=False)  # ASCII 名字和 device_config.py 输出一样
 
 
+def underlay_peer_lines(name: str, links) -> list:
+    """和 scripts/device_config.py 同一份规则。links 缺省或这台不在里面时不加 peer。"""
+    lines = []
+    for link in links or []:
+        if name == link.get("a"):
+            peer, addr = link.get("b"), link.get("a_dials")
+        elif name == link.get("b"):
+            peer, addr = link.get("a"), link.get("b_dials")
+        else:
+            continue
+        if not peer or not addr:
+            continue
+        port = int(link.get("port") or 11010)
+        raw = link.get("latency_ms", link.get("priority"))
+        cost = int(raw) if raw is not None else None
+        for scheme in ("tcp", "udp"):
+            lines += ["", "[[peer]]", f"# underlay {peer}", f"uri = {q(f'{scheme}://{addr}:{port}')}"]
+            if cost is not None and 1 <= cost <= 10000:
+                lines.append(f"cost_ms = {cost}")
+    return lines
+
+
 def render(cfg: dict, device: dict, name: str, ip: str, secret: str, peers: list[str], transport: str,
            userspace: bool = False) -> str:
     """和 scripts/device_config.py 的 render() 出同样的配置；开关来自设置。改一边要改另一边。
@@ -245,6 +267,8 @@ def render(cfg: dict, device: dict, name: str, ip: str, secret: str, peers: list
         if transport == "wss" and device.get("udp_peers"):
             udp_uri = f"udp://{host}:{r['et_port']}"
             lines += ["", "[[peer]]", f"# {p}.{net['edge_zone']} udp", f"uri = {q(udp_uri)}"]
+    # 和 scripts/device_config.py 的 underlay_peer_lines 一致：管理面 config.json 里带上 nodes.yaml 的 links
+    lines += underlay_peer_lines(name, cfg.get("links"))
     flags = ["private_mode = true"] + [f"{k} = true" for k in ("latency_first", "enable_kcp_proxy") if device.get(k)]
     lines += ["", "[flags]", *(["no_tun = true"] if userspace else []), *flags, ""]
     return "\n".join(lines)

@@ -31,6 +31,7 @@ const bad = [
   ...(doc.devices ?? []).map((d) => d.overlay_ip),
   ...paired.map((d) => d.overlay_ip),
   ...doc.relays.map((r) => r.overlay_ip),
+  ...(doc.links ?? []).flatMap((l) => [l.a_dials, l.b_dials]),
   "credential_secret",
   "network_secret",
   "local_private_key",

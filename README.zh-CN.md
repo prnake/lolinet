@@ -29,7 +29,7 @@ lolinet 把你写代码用的机器（笔记本、NAS、云上的机器、家里
 
 - **一行命令入网。** `curl <准入站>/i | sudo sh -s <配对码>` 装好客户端、后台服务和自动升级。配对码 15 分钟内有效，只能用一次。已经入网的设备，同一行不带配对码就是装上或升级客户端。
 - **没有共享的网络密钥。** 每台设备一条控制台签发的凭据，最长 1 年、不可复用，可以单独吊销。设备配置里没有 network secret。
-- **为跨境链路做的。** 设备经 wss 443 连 relay，TLS 的 SNI 由你定。TCP 包进 KCP 走 UDP，绕开运营商对长 TCP 流的整形。按全网延迟表选路，relay 之间全互联。
+- **为跨境链路做的。** 设备经 wss 443 连 relay，TLS 的 SNI 由你定。TCP 包进 KCP 走 UDP，绕开运营商对长 TCP 流的整形。按全网代价选路，relay 之间全互联。代价跟延迟走，丢包会抬高代价；专线可以单独设代价。
 - **一个小二进制。** `lolinet` 里编进了打过补丁的 EasyTier。它负责装 launchd / systemd 服务，告诉你哪些节点是直连、哪些是中转；自动升级前先校验 sha256，再试跑一次新版本。
 
 如果你的机器分散在好几张网里（家里、公司、云上、境内境外），又愿意开几台小 relay、部署一个 Cloudflare Worker，它就适合你。想要什么都不用运维的托管服务，用 Tailscale 或原版 EasyTier 就行。
@@ -79,7 +79,7 @@ lolinet cli …                         # 原版 easytier-cli（lolinet core …
 
 ## 怎么连起来的
 
-内核是 [EasyTier](https://github.com/EasyTier/EasyTier)，打了四个小补丁。外面这层（命令行、准入站、配对、控制台、公开探针）是和 Claude 一起 vibe coding 写出来的。
+内核是 [EasyTier](https://github.com/EasyTier/EasyTier)，打了五个小补丁。外面这层（命令行、准入站、配对、控制台、公开探针）是和 Claude 一起 vibe coding 写出来的。
 
 ```
 设备 ──wss 443，自定义 SNI──▶ relay ◀── tcp / udp 两两互联 ──▶ relay ◀──▶ relay …
@@ -166,7 +166,7 @@ relay 和设备签名（HMAC）后把状态报给准入站，准入站首页展�
 | 路径 | 内容 |
 | :-- | :-- |
 | [`lolinet/`](lolinet/README.md) | `lolinet` 命令行的源码、`build.sh`、发布清单生成脚本 |
-| `easytier/`、`patches/` | 钉住的 EasyTier 版本、四个补丁、实测脚本 |
+| `easytier/`、`patches/` | 钉住的 EasyTier 版本、五个补丁、实测脚本 |
 | `join/` | 准入站：Cloudflare Worker、`install.sh`、`deploy.py` |
 | `scripts/` | `pair.py` 出配对码，`revoke.py` 吊销，`device_config.py` 渲染配置 |
 | `probe/` | relay 的公开探针上报（只用 Python 标准库）。设备的探针编在 `lolinet` 里（`lolinet probe`，格式和签名相同） |
