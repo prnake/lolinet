@@ -1,5 +1,5 @@
 //! 公开探针（设备模式）：准入站首页的设备卡片。只报硬件和位置，每 60 秒签名推给准入站的 /v1/probe/report；
-//! 不报主机名、地址、序列号、负载。以前是 probe/reporter.py 的设备模式（要 python3），现在编在 lolinet 里：
+//! 不报主机名、地址、序列号、UUID、显示器名字、PCI 总线号、负载、GPU 利用率。硬件含 GPU 型号和显存总量。以前是 probe/reporter.py 的设备模式（要 python3），现在编在 lolinet 里：
 //!
 //! - 配对码兑换出的配置末尾有一行 `# probe = {...}`（scripts/pair.py 写的：公开 id d-xxxxxxxxxx、这台设备的上报密钥、
 //!   上报地址）。`lolinet up -c` 把它存成 /etc/lolinet/probe.json（600），再装系统服务 `lolinet probe run`；
@@ -345,12 +345,14 @@ fn mac_hardware() -> Map<String, Value> {
     let mem = output(Command::new("sysctl").args(["-n", "hw.memsize"]), Duration::from_secs(10)).and_then(|s| s.parse::<u64>().ok()).filter(|&m| m > 0);
     let ver = output(Command::new("sw_vers").arg("-productVersion"), Duration::from_secs(10)).filter(|s| !s.is_empty());
     let kind = if model.as_deref().is_some_and(|m| m.contains("Book")) { "笔记本" } else { "Mac" };
+    let gpus = mac_gpus(chip.as_deref());
     let mut m = Map::new();
     m.insert("model".into(), json!(model));
     m.insert("chip".into(), json!(chip));
     m.insert("mem".into(), json!(mem));
     m.insert("os".into(), json!(ver.map_or_else(|| "macOS".to_owned(), |v| format!("macOS {v}"))));
     m.insert("kind".into(), json!(kind));
+    m.insert("gpus".into(), json!(gpus));
     m
 }
 
@@ -370,7 +372,242 @@ fn linux_hardware(cfg: &Value) -> Map<String, Value> {
     m.insert("mem".into(), json!(mem));
     m.insert("os".into(), json!(pretty.unwrap_or_else(|| "Linux".into())));
     m.insert("kind".into(), json!("服务器"));
+    m.insert("gpus".into(), json!(linux_gpus()));
     m
+}
+
+/// GPU：最多 4 块，只报型号和显存总量（字节）。不报利用率、温度、功耗、序列号、UUID、显示器名、PCI 地址。
+const GPU_MAX: usize = 4;
+const GPU_NAME_MAX: usize = 64;
+
+fn clip_gpu_name(s: &str) -> Option<String> {
+    let name: String = s.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(GPU_NAME_MAX).collect();
+    (!name.is_empty()).then_some(name)
+}
+
+fn parse_vram(s: Option<&str>, bare_mib: bool) -> Option<u64> {
+    let t = s?.trim().replace(',', "");
+    if t.is_empty() || matches!(t.to_ascii_uppercase().as_str(), "N/A" | "[N/A]" | "UNKNOWN") {
+        return None;
+    }
+    let split = t.find(|c: char| !c.is_ascii_digit() && c != '.').unwrap_or(t.len());
+    let v: f64 = t[..split].parse().ok()?;
+    if v <= 0.0 {
+        return None;
+    }
+    let unit = t[split..].trim().to_ascii_uppercase().replace("IB", "B");
+    let mul = match unit.as_str() {
+        "" => {
+            if bare_mib {
+                1024 * 1024
+            } else {
+                1
+            }
+        }
+        "B" => 1,
+        "KB" => 1024,
+        "MB" => 1024 * 1024,
+        "GB" => 1024 * 1024 * 1024,
+        "TB" => 1024u64.pow(4),
+        _ => return None,
+    };
+    let n = (v * mul as f64) as u64;
+    (n > 0).then_some(n)
+}
+
+fn gpu_item(name: Option<&str>, mem: Option<u64>) -> Option<Value> {
+    let name = clip_gpu_name(name?)?;
+    let mem = mem.filter(|&m| m > 0);
+    Some(json!({"name": name, "mem": mem}))
+}
+
+fn mac_gpus(chip: Option<&str>) -> Vec<Value> {
+    // 只读 GPU 型号、核数、显存。不碰显示器列表（里面有显示器名、序列号）。Apple 芯片统一内存，显存报 null。
+    let apple = cfg!(target_arch = "aarch64") || chip.is_some_and(|c| c.starts_with("Apple"));
+    let mut gpus = Vec::new();
+    let items = output(Command::new("system_profiler").args(["SPDisplaysDataType", "-json"]), Duration::from_secs(60))
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|v| v.get("SPDisplaysDataType").and_then(Value::as_array).cloned())
+        .unwrap_or_default();
+    for it in items {
+        let base = clip_gpu_name(field(&it, "sppci_model")).or_else(|| clip_gpu_name(field(&it, "_name")));
+        let Some(base) = base else { continue };
+        let cores_n = match it.get("sppci_cores") {
+            Some(Value::Number(n)) => n.as_i64(),
+            Some(Value::String(s)) => s.trim().parse().ok(),
+            _ => None,
+        }
+        .filter(|&n| n > 0);
+        let (name, mem) = if apple {
+            let name = match cores_n {
+                Some(n) => format!("{base} · {n} 核 GPU"),
+                None if base.contains("GPU") => base,
+                None => format!("{base} GPU"),
+            };
+            (name, None)
+        } else {
+            let vram = ["spdisplays_vram", "spdisplays_vram_shared"].into_iter().find_map(|k| match it.get(k) {
+                Some(Value::String(s)) if !s.is_empty() => parse_vram(Some(s), false),
+                Some(Value::Number(n)) => n.as_u64().filter(|&m| m > 0),
+                _ => None,
+            });
+            (base, vram)
+        };
+        if let Some(item) = gpu_item(Some(&name), mem) {
+            gpus.push(item);
+        }
+        if gpus.len() >= GPU_MAX {
+            break;
+        }
+    }
+    if gpus.is_empty() && apple {
+        if let Some(chip) = chip {
+            if let Some(item) = gpu_item(Some(&format!("{chip} GPU")), None) {
+                gpus.push(item);
+            }
+        }
+    }
+    gpus
+}
+
+fn pci_slot(path: &str) -> Option<String> {
+    // 从 sysfs 的 device 链接取出 PCI 地址，只拿来问 lspci，不写进上报
+    let name = fs::canonicalize(path).ok()?.file_name()?.to_str()?.to_owned();
+    (name.contains(':') && name.chars().all(|c| c.is_ascii_hexdigit() || c == ':' || c == '.')).then_some(name)
+}
+
+fn lspci_name(slot: &str) -> Option<String> {
+    let out = output(Command::new("lspci").args(["-D", "-s", slot]), Duration::from_secs(10))?;
+    let rest = out.split_once(' ').map(|(_, r)| r).unwrap_or(out.as_str());
+    let name = rest.split_once(": ").map(|(_, n)| n)?;
+    let name = name.split(" (rev ").next().unwrap_or(name);
+    clip_gpu_name(name)
+}
+
+fn vendor_gpu(vendor: &str) -> Option<&'static str> {
+    match vendor {
+        "0x10de" => Some("NVIDIA GPU"),
+        "0x1002" | "0x1022" => Some("AMD GPU"),
+        "0x8086" => Some("Intel GPU"),
+        "0x1af4" => Some("virtio GPU"),
+        "0x15ad" => Some("VMware GPU"),
+        "0x1414" => Some("Microsoft GPU"),
+        _ => None,
+    }
+}
+
+struct LinuxGpu {
+    name: String,
+    mem: Option<u64>,
+    nvidia: bool,
+}
+
+fn sysfs_gpu(dev: &str) -> Option<LinuxGpu> {
+    let vendor = read(&format!("{dev}/vendor")).unwrap_or_default().to_ascii_lowercase();
+    let slot = pci_slot(dev);
+    let name = slot.as_deref().and_then(lspci_name).or_else(|| vendor_gpu(&vendor).map(str::to_owned))?;
+    let mem = parse_vram(read(&format!("{dev}/mem_info_vram_total")).as_deref(), false);
+    let nvidia = vendor == "0x10de" || name.to_ascii_lowercase().contains("nvidia");
+    Some(LinuxGpu { name, mem, nvidia })
+}
+
+fn class_is_display(dev: &str) -> bool {
+    read(&format!("{dev}/class")).and_then(|c| u32::from_str_radix(c.trim_start_matches("0x"), 16).ok()).is_some_and(|c| c >> 16 == 0x03)
+}
+
+fn drm_gpus() -> Vec<LinuxGpu> {
+    let Ok(dir) = fs::read_dir("/sys/class/drm") else {
+        return Vec::new();
+    };
+    let mut cards: Vec<u32> = dir
+        .flatten()
+        .filter_map(|e| {
+            let n = e.file_name();
+            let n = n.to_str()?;
+            n.strip_prefix("card")?.parse().ok()
+        })
+        .collect();
+    cards.sort_unstable();
+    let mut gpus = Vec::new();
+    for n in cards {
+        let dev = format!("/sys/class/drm/card{n}/device");
+        if !Path::new(&dev).is_dir() {
+            continue;
+        }
+        if read(&format!("{dev}/class")).is_some() && !class_is_display(&dev) {
+            continue;
+        }
+        if let Some(g) = sysfs_gpu(&dev) {
+            gpus.push(g);
+        }
+        if gpus.len() >= GPU_MAX {
+            break;
+        }
+    }
+    gpus
+}
+
+fn pci_gpus() -> Vec<LinuxGpu> {
+    let Ok(dir) = fs::read_dir("/sys/bus/pci/devices") else {
+        return Vec::new();
+    };
+    let mut slots: Vec<String> = dir.flatten().filter_map(|e| e.file_name().into_string().ok()).collect();
+    slots.sort();
+    let mut gpus = Vec::new();
+    for slot in slots {
+        let dev = format!("/sys/bus/pci/devices/{slot}");
+        if !class_is_display(&dev) {
+            continue;
+        }
+        if let Some(g) = sysfs_gpu(&dev) {
+            gpus.push(g);
+        }
+        if gpus.len() >= GPU_MAX {
+            break;
+        }
+    }
+    gpus
+}
+
+fn nvidia_smi_gpus() -> Vec<LinuxGpu> {
+    // 只要名字和显存总量；不查 uuid、序列号、pci.bus_id、利用率
+    let Some(out) = output(
+        Command::new("nvidia-smi").args(["--query-gpu=name,memory.total", "--format=csv,noheader,nounits"]),
+        Duration::from_secs(10),
+    ) else {
+        return Vec::new();
+    };
+    let mut gpus = Vec::new();
+    for line in out.lines() {
+        let mut parts = line.split(',').map(str::trim);
+        let Some(name) = parts.next().filter(|s| !s.is_empty()) else { continue };
+        let mem = parse_vram(parts.next(), true);
+        if let Some(name) = clip_gpu_name(name) {
+            gpus.push(LinuxGpu { name, mem, nvidia: true });
+        }
+        if gpus.len() >= GPU_MAX {
+            break;
+        }
+    }
+    gpus
+}
+
+fn linux_gpus() -> Vec<Value> {
+    // 先 sysfs / lspci，有 nvidia-smi 再用它补 NVIDIA 的名字和显存。读不到就空数组。
+    let mut found = drm_gpus();
+    if found.is_empty() {
+        found = pci_gpus();
+    }
+    let nv = nvidia_smi_gpus();
+    if !nv.is_empty() {
+        found.retain(|g| !g.nvidia);
+        found.extend(nv);
+    }
+    found
+        .into_iter()
+        .filter_map(|g| gpu_item(Some(&g.name), g.mem))
+        .take(GPU_MAX)
+        .collect()
 }
 
 fn cores() -> Option<i64> {

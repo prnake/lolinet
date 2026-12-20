@@ -13,6 +13,7 @@ const STATE = { online: "在线", standby: "未入网", offline: "离线" } as c
  */
 export function DeviceCard({ d, now, focused }: { d: ProbeDevice; now: number; focused?: boolean }) {
   const storage = d.disks.filter((x) => x.total).map((x) => bytes(x.total, 1));
+  const gpus = (d.gpus ?? []).filter((g) => g.name);
   return (
     <article id={`device-${d.id}`} className={`dcard ${d.online ? "" : "is-off"} ${focused ? "is-focused" : ""}`}>
       <header className="dcard__head">
@@ -49,6 +50,17 @@ export function DeviceCard({ d, now, focused }: { d: ProbeDevice; now: number; f
               {d.cores ? <span className="rcard__dim"> · {d.cores} 核</span> : null}
             </Spec>
             <Spec k="内存">{bytes(d.mem, 0)}</Spec>
+            <Spec k="GPU">
+              {gpus.length
+                ? gpus.map((g, i) => (
+                    <span key={`${g.name}-${i}`}>
+                      {i > 0 && <span className="rcard__dim"> + </span>}
+                      {g.name}
+                      {g.mem ? <span className="rcard__dim"> · {bytes(g.mem, 0)}</span> : null}
+                    </span>
+                  ))
+                : "—"}
+            </Spec>
             <Spec k="存储">{storage.length ? storage.join(" + ") : "—"}</Spec>
             <Spec k="系统">
               {d.os ?? "—"}

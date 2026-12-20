@@ -248,6 +248,11 @@ function cleanDevice(d, names) {
     kind: str(v.kind, 24), model: str(v.model, 48), chip: str(v.chip, 64), cores: num(v.cores), mem: num(v.mem),
     os: str(v.os, 48), arch: str(v.arch, 16), location: str(v.location, 32), near,
     disks: (Array.isArray(v.disks) ? v.disks : []).slice(0, 8).map((x) => ({ label: str(x?.label, 24), total: num(x?.total) })),
+    // GPU 只留型号和显存总量；利用率、温度、序列号一律丢掉
+    gpus: (Array.isArray(v.gpus) ? v.gpus : [])
+      .slice(0, 4)
+      .map((x) => ({ name: str(x?.name, 64), mem: num(x?.mem) }))
+      .filter((x) => x.name),
   };
 }
 
@@ -388,7 +393,7 @@ export class ProbeHub extends DurableObject {
       }
       delete r.et.peers; // 并进 devices 了，不在 relay 里重复
     }
-    const blank = { kind: null, model: null, chip: null, cores: null, mem: null, os: null, arch: null, disks: [], location: null };
+    const blank = { kind: null, model: null, chip: null, cores: null, mem: null, os: null, arch: null, disks: [], gpus: [], location: null };
     const probed = new Map(this.sql.exec("SELECT id, first, ts, data FROM devices WHERE ts > ?", now - DEVICE_KEEP).toArray()
       .map((x) => [x.id, x]));
     const devices = [...new Set([...probed.keys(), ...seen.keys()])].map((id) => {

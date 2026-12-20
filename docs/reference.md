@@ -26,7 +26,7 @@ Every command, setting, file and endpoint, in one place. For a walkthrough see [
 | `lolinet down` *root* | Stop and remove the service and the probe. The config and binary stay |
 | `lolinet restart` *root* | Restart the kernel |
 | `lolinet upgrade [options]` *root* | Switch to the version the release manifest names (see below). Also updates lolidesk, if installed |
-| `lolinet probe [show\|send] [-c FILE]` *root* | Print what the public probe would report this round; `send` reports it once for real. Reads `/etc/lolinet/probe.json` |
+| `lolinet probe [show\|send] [-c FILE]` *root* | Print what the public probe would report this round: hardware (model, CPU, memory, storage, GPU model and total video memory, OS) and location. `send` reports it once for real. Reads `/etc/lolinet/probe.json` |
 | `lolinet probe off` *root* | Take the device off the public page, remove the probe service and delete its config. Turning it back on needs a new pairing |
 | `lolinet probe run` | The probe service's entry point |
 | `lolinet invite [--kind desktop\|userspace\|phone\|server] [--name N] [--manager URL[@IP]] [--json]` | Ask the network's manager for a pairing code for another machine or a phone; the address is assigned centrally. For a phone it prints a `<join>/m#CODE` link instead of a command. No root and no console account: the manager knows this node by its overlay address. `--manager` is needed only on devices paired before this existed; run as root, it is remembered |
