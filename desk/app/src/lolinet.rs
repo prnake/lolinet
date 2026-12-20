@@ -63,6 +63,10 @@ pub struct Peer {
     /// 直连走的隧道：tcp、udp、wss……
     pub proto: String,
     pub lat_ms: Option<f64>,
+    /// 直连丢包，0–100。没有就是 None
+    pub loss: Option<f64>,
+    /// 实际下一跳：直连是 DIRECT，否则是中转节点的名字
+    pub via: Option<String>,
     /// 接入点（relay），不是设备
     pub relay: bool,
 }
@@ -104,6 +108,26 @@ pub struct Status {
     /// 分流（mihomo 服务）开着：模式（tun / userspace）
     pub mihomo: Option<String>,
     pub shell: Shell,
+    /// lolinet 自己的版本（`status --json`）
+    pub version: String,
+    pub service_running: Option<bool>,
+    pub upgrade_auto: Option<bool>,
+    pub probe_running: Option<bool>,
+}
+
+impl Default for Status {
+    fn default() -> Self {
+        Self {
+            kernel: Kernel::Missing,
+            exit: None,
+            mihomo: None,
+            shell: Shell::default(),
+            version: String::new(),
+            service_running: None,
+            upgrade_auto: None,
+            probe_running: None,
+        }
+    }
 }
 
 impl Status {
@@ -164,10 +188,13 @@ pub fn parse_peers(v: &Value) -> Vec<Peer> {
                 return None;
             }
             let direct = s(p, "cost") == "p2p";
+            let loss = s(p, "loss_rate").trim_end_matches('%').parse::<f64>().ok();
             Some(Peer {
                 name: s(p, "hostname"),
                 relay: ip.starts_with(RELAY_PREFIX),
                 lat_ms: s(p, "lat_ms").parse::<f64>().ok().filter(|l| l.is_finite()),
+                loss,
+                via: None,
                 proto: if direct {
                     s(p, "tunnel_proto")
                 } else {
@@ -560,6 +587,30 @@ pub trait Lolinet: Send + Sync {
     fn install_menu(&self) -> Result<String> {
         bail!("这个平台没有应用菜单")
     }
+    fn restart(&self) -> Result<String> {
+        bail!("这个界面还不能重启")
+    }
+    fn upgrade(&self, _check: bool) -> Result<String> {
+        bail!("这个界面还不能升级")
+    }
+    fn set_auto_upgrade(&self, _on: bool) -> Result<String> {
+        bail!("这个界面还不能改自动升级")
+    }
+    fn set_userspace(&self, _on: bool) -> Result<String> {
+        bail!("这个界面还不能改模式")
+    }
+    fn logs(&self) -> Result<String> {
+        bail!("读不到日志")
+    }
+    fn probe_off(&self) -> Result<String> {
+        bail!("这个界面还不能关探针")
+    }
+    fn stop(&self) -> Result<String> {
+        bail!("这个界面还不能停掉服务")
+    }
+    fn start(&self) -> Result<String> {
+        bail!("这个界面还不能启动服务")
+    }
 }
 
 /// 真的：调本机的 lolinet、osascript（macOS）/ pkexec（Linux）。
@@ -616,6 +667,53 @@ impl System {
             helper: Self::helper(),
             menu: Self::menu()
                 .map(|(path, entry)| std::fs::read_to_string(path).is_ok_and(|now| now == entry)),
+        }
+    }
+}
+
+/// 以管理员身份跑装好的 `/usr/local/bin/lolinet`，参数只来自界面上的固定选项。
+fn admin_lolinet(args: &[&str]) -> Result<String> {
+    let bin = Path::new(BIN);
+    root_owned(bin).with_context(|| format!("{BIN} 不能以管理员身份跑"))?;
+    if !cfg!(target_os = "macos") {
+        let mut argv = vec![PKEXEC.into(), BIN.into()];
+        argv.extend(args.iter().map(|a| (*a).to_string()));
+        return run_pkexec(&argv);
+    }
+    let mut cmd = sh_quote(BIN);
+    for a in args {
+        cmd.push(' ');
+        cmd.push_str(&sh_quote(a));
+    }
+    cmd.push_str(" 2>&1");
+    run_admin(&cmd)
+}
+
+/// 把路由表里的下一跳和路径延迟写回节点。延迟优先开着时用 lat_first 那一组。
+fn apply_routes(peers: &mut [Peer], routes: &Value) {
+    let Some(list) = routes.as_array() else {
+        return;
+    };
+    for r in list {
+        let ip = strip_prefix_len(&s(r, "ipv4"));
+        let Some(p) = peers.iter_mut().find(|p| p.ip == ip) else {
+            continue;
+        };
+        let hop = s(r, "next_hop_hostname_lat_first");
+        let hop = if hop.is_empty() {
+            s(r, "next_hop_hostname")
+        } else {
+            hop
+        };
+        if !hop.is_empty() && hop != "Local" {
+            p.via = Some(hop);
+        }
+        let lat = r
+            .get("path_latency_lat_first")
+            .or_else(|| r.get("path_latency"))
+            .and_then(Value::as_f64);
+        if let Some(lat) = lat.filter(|l| l.is_finite() && *l > 0.0) {
+            p.lat_ms = Some(lat);
         }
     }
 }
@@ -728,24 +826,45 @@ impl Lolinet for System {
         let kernel = match Self::find() {
             None => Kernel::Missing,
             Some(bin) => match cli_json(&bin, "node") {
-                Ok(node) => Kernel::Up {
-                    node: parse_node(&node),
-                    peers: cli_json(&bin, "peer")
+                Ok(node) => {
+                    let mut peers = cli_json(&bin, "peer")
                         .map(|p| parse_peers(&p))
-                        .unwrap_or_default(),
-                },
+                        .unwrap_or_default();
+                    if let Ok(routes) = cli_json(&bin, "route") {
+                        apply_routes(&mut peers, &routes);
+                    }
+                    Kernel::Up {
+                        node: parse_node(&node),
+                        peers,
+                    }
+                }
                 Err(e) if CONFIGS.iter().any(|c| Path::new(c).exists()) => {
                     Kernel::Down(format!("{e:#}"))
                 }
                 Err(_) => Kernel::NotJoined,
             },
         };
-        Status {
+        let mut st = Status {
             kernel,
             exit,
             mihomo,
             shell: Self::shell(),
+            ..Status::default()
+        };
+        if let Some(bin) = Self::find()
+            && let Ok((code, out, _)) = run(
+                Command::new(&bin).args(["status", "--json"]),
+                Duration::from_secs(8),
+            )
+            && code.success()
+            && let Ok(v) = serde_json::from_slice::<Value>(&out)
+        {
+            st.version = s(&v, "version");
+            st.service_running = v.pointer("/service/running").and_then(Value::as_bool);
+            st.upgrade_auto = v.pointer("/upgrade/auto").and_then(Value::as_bool);
+            st.probe_running = v.pointer("/probe/running").and_then(Value::as_bool);
         }
+        st
     }
 
     fn invite(&self, kind: InviteKind) -> Result<Invite> {
@@ -821,6 +940,62 @@ impl Lolinet for System {
             sh_quote(&helper),
             sh_quote(&helper)
         ))
+    }
+
+    fn restart(&self) -> Result<String> {
+        admin_lolinet(&["restart"])
+    }
+
+    fn upgrade(&self, check: bool) -> Result<String> {
+        if check {
+            let bin = Self::find().context("没装 lolinet")?;
+            let (st, out, err) = run(
+                Command::new(bin).args(["upgrade", "--check"]),
+                Duration::from_secs(60),
+            )?;
+            let text = String::from_utf8_lossy(&out).trim().to_string();
+            if st.success() {
+                Ok(if text.is_empty() { err } else { text })
+            } else {
+                bail!(if err.is_empty() { text } else { err })
+            }
+        } else {
+            admin_lolinet(&["upgrade"])
+        }
+    }
+
+    fn set_auto_upgrade(&self, on: bool) -> Result<String> {
+        admin_lolinet(&["up", "--auto-upgrade", if on { "on" } else { "off" }])
+    }
+
+    fn set_userspace(&self, on: bool) -> Result<String> {
+        admin_lolinet(&["up", if on { "--userspace" } else { "--tun" }])
+    }
+
+    fn logs(&self) -> Result<String> {
+        let bin = Self::find().context("没装 lolinet")?;
+        let (st, out, err) = run(
+            Command::new(bin).args(["logs", "-n", "80"]),
+            Duration::from_secs(8),
+        )?;
+        let text = String::from_utf8_lossy(&out).trim_end().to_string();
+        if st.success() {
+            Ok(text)
+        } else {
+            bail!(if err.is_empty() { text } else { err })
+        }
+    }
+
+    fn probe_off(&self) -> Result<String> {
+        admin_lolinet(&["probe", "off"])
+    }
+
+    fn stop(&self) -> Result<String> {
+        admin_lolinet(&["down"])
+    }
+
+    fn start(&self) -> Result<String> {
+        admin_lolinet(&["up"])
     }
 
     fn install_menu(&self) -> Result<String> {

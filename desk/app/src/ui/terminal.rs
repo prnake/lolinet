@@ -339,7 +339,7 @@ impl Render for TerminalView {
             .size_full()
             .flex()
             .flex_col()
-            .bg(void())
+            .bg(stage())
             .child(super::top_bar(
                 "term-bar",
                 div()

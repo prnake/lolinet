@@ -791,6 +791,8 @@ mod gui {
             direct,
             proto: proto.into(),
             lat_ms: Some(lat),
+            loss: Some(0.0),
+            via: None,
             relay: ip.starts_with("10.188.0."),
         }
     }
@@ -815,6 +817,10 @@ mod gui {
             exit: Some(10180),
             mihomo: Some("tun".into()),
             shell: shell(true, false),
+            version: "test".into(),
+            service_running: Some(true),
+            upgrade_auto: Some(true),
+            probe_running: Some(true),
         }
     }
 
@@ -844,6 +850,7 @@ mod gui {
             exit: None,
             mihomo: None,
             shell: shell(true, false),
+            ..NetStatus::default()
         };
         let (handle, ws, _) = open_network(&mut cx, status);
         shot(&mut cx, handle, out, "network-join");
@@ -890,6 +897,7 @@ mod gui {
             exit: None,
             mihomo: None,
             shell: shell(true, true),
+            ..NetStatus::default()
         };
         let (handle, _, _) = open_network(&mut cx, status);
         shot(&mut cx, handle, out, "network-down");

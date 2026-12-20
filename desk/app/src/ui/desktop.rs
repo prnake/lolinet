@@ -304,7 +304,7 @@ impl DeskPane {
             .gap(px(12.));
         if self.unsupported {
             return Some(
-                base.bg(void())
+                base.bg(stage())
                     .child(icon(ic::MONITOR, 28., fg3()))
                     .child(
                         div()
@@ -327,7 +327,7 @@ impl DeskPane {
             let model = self.model.clone();
             let (host, display) = (self.host, self.display.id);
             return Some(
-                base.bg(void())
+                base.bg(stage())
                     .child(
                         div()
                             .text_size(T_SM)
@@ -421,7 +421,7 @@ impl Render for DeskPane {
             .size_full()
             .flex()
             .flex_col()
-            .bg(void())
+            .bg(stage())
             .child(
                 super::top_bar(
                     "desk-bar",
@@ -759,7 +759,7 @@ impl Render for Stage {
             .size_full()
             .relative()
             .overflow_hidden()
-            .bg(void())
+            .bg(stage())
             .on_mouse_move(cx.listener(Self::mouse_move))
             .on_any_mouse_down(cx.listener(Self::mouse_down))
             .on_mouse_up(GMouseButton::Left, cx.listener(Self::mouse_up))

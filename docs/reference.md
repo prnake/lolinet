@@ -19,6 +19,7 @@ Every command, setting, file and endpoint, in one place. For a walkthrough see [
 | Command | |
 | :-- | :-- |
 | `lolinet status` | The service, this machine, days left on the credential, the upgrade setting, and every relay and device: direct or relayed, latency, loss |
+| `lolinet status --json` | Status as JSON for Lolidesk.app: service, upgrade, probe, mode, and the node, peers and routes with only the fields the app shows. No credential, key, config text or public address |
 | `lolinet peers` | `easytier-cli peer` |
 | `lolinet routes` | `easytier-cli route` |
 | `lolinet logs [-f] [-n 50]` | The kernel log, `/var/log/lolinet/easytier.log` |

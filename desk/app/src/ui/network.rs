@@ -61,6 +61,8 @@ pub struct NetworkPage {
     pub code: Entity<InputState>,
     /// 无 TUN 入网
     pub userspace: bool,
+    /// 停掉服务要再点一次确认
+    confirm_down: bool,
     error: Option<String>,
     _subs: Vec<Subscription>,
 }
@@ -94,6 +96,7 @@ impl NetworkPage {
             base,
             code,
             userspace: false,
+            confirm_down: false,
             error: None,
             _subs: subs,
         }
@@ -219,6 +222,9 @@ impl Render for NetworkPage {
                             body.child(section("加入网络", None, self.join_card(&job, &output, cx)))
                     }
                 }
+                if matches!(st.kernel, Kernel::Up { .. } | Kernel::Down(_)) {
+                    body = body.child(self.maintain_section(st, &job, &output, &model, cx));
+                }
                 body = body.child(cli_section(st, &job, &output, &model));
             }
         }
@@ -343,7 +349,7 @@ fn headline(st: &Status) -> Div {
         }
         Kernel::Down(_) => (
             "lolinet 没在运行。".to_string(),
-            "终端里跑 sudo lolinet restart 再看。".to_string(),
+            "在下面的维护里重启，或者把服务再装回来。".to_string(),
         ),
         Kernel::Missing => (
             "这台电脑还没装 lolinet。".to_string(),
@@ -568,9 +574,15 @@ fn peer_row(first: bool, p: &Peer) -> Div {
         } else {
             format!("直连 · {}", p.proto)
         }
+    } else if let Some(via) = &p.via {
+        format!("经 {via}")
     } else {
         "中转".to_string()
     };
+    let loss = p
+        .loss
+        .map(|l| format!("{l:.0}%"))
+        .unwrap_or_else(|| "–".into());
     let lat = p
         .lat_ms
         .map(|l| format!("{l:.0} ms"))
@@ -599,9 +611,10 @@ fn peer_row(first: bool, p: &Peer) -> Div {
         .child(
             div()
                 .flex_none()
-                .w(px(84.))
+                .w(px(120.))
                 .text_size(T_XS)
                 .text_color(if p.direct { fg2() } else { warn() })
+                .truncate()
                 .child(link),
         )
         .child(
@@ -611,6 +624,220 @@ fn peer_row(first: bool, p: &Peer) -> Div {
                 .flex()
                 .justify_end(),
         )
+        .child(
+            mono(
+                loss,
+                T_XS,
+                if p.loss.unwrap_or(0.0) >= 5.0 {
+                    warn()
+                } else {
+                    fg3()
+                },
+            )
+            .flex_none()
+            .w(px(40.))
+            .flex()
+            .justify_end(),
+        )
+}
+
+impl NetworkPage {
+    fn maintain_section(
+        &self,
+        st: &Status,
+        job: &Option<NetJob>,
+        output: &Option<(NetJob, bool, String)>,
+        model: &Entity<Model>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let busy = job.is_some();
+        let row = |id: &'static str,
+                   title: &'static str,
+                   note: String,
+                   action: &'static str,
+                   job: NetJob| {
+            let model = model.clone();
+            card_row(false)
+                .child(two_lines(
+                    div()
+                        .text_size(T_SM)
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(title),
+                    div().text_size(T_XS).text_color(fg3()).child(note),
+                ))
+                .child(pill_sm(id, action, false).when(!busy, |b| {
+                    b.on_click(move |_, _, cx| {
+                        model.update(cx, |m, cx| m.run_net_job(job.clone(), cx))
+                    })
+                }))
+        };
+        let toggle =
+            |id: &'static str, title: &'static str, note: String, on: bool, job: NetJob| {
+                let model = model.clone();
+                card_row(false)
+                    .child(two_lines(
+                        div()
+                            .text_size(T_SM)
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(title),
+                        div().text_size(T_XS).text_color(fg3()).child(note),
+                    ))
+                    .child(switch(id, on, busy).when(!busy, |s| {
+                        s.on_click(move |_, _, cx| {
+                            model.update(cx, |m, cx| m.run_net_job(job.clone(), cx))
+                        })
+                    }))
+            };
+        let userspace = st.node().is_some_and(|n| n.userspace);
+        let auto = st.upgrade_auto.unwrap_or(true);
+        let running = st
+            .service_running
+            .unwrap_or(matches!(st.kernel, Kernel::Up { .. }));
+        let version = if st.version.is_empty() {
+            "版本还没读到".to_string()
+        } else {
+            format!("lolinet {}", st.version)
+        };
+        let mut card = card().child(
+            card_row(true).child(two_lines(
+                div()
+                    .text_size(T_SM)
+                    .font_weight(FontWeight::MEDIUM)
+                    .child("服务"),
+                div()
+                    .text_size(T_XS)
+                    .text_color(fg3())
+                    .child(match st.service_running {
+                        Some(true) => format!("运行中 · {version}"),
+                        Some(false) => format!("没在运行 · {version}"),
+                        None => version,
+                    }),
+            )),
+        );
+        if running {
+            card = card.child(row(
+                "net-restart",
+                "重启",
+                "服务卡住或刚改完配置时用".into(),
+                "重启",
+                NetJob::Restart,
+            ));
+        } else {
+            card = card.child(row(
+                "net-up",
+                "启动服务",
+                "用现在的配置把系统服务装回来".into(),
+                "启动",
+                NetJob::Up,
+            ));
+        }
+        card = card
+            .child(row(
+                "net-upgrade-check",
+                "检查更新",
+                "只看有没有新版本，不下载".into(),
+                "检查",
+                NetJob::UpgradeCheck,
+            ))
+            .child(row(
+                "net-upgrade",
+                "升级",
+                "下载并换成发布的版本".into(),
+                "升级",
+                NetJob::Upgrade,
+            ))
+            .child(toggle(
+                "net-auto",
+                "自动升级",
+                if auto {
+                    "开着，大约每 6 小时看一次".into()
+                } else {
+                    "关着".into()
+                },
+                auto,
+                NetJob::AutoUpgrade(!auto),
+            ));
+        if matches!(st.kernel, Kernel::Up { .. }) {
+            card = card.child(toggle(
+                "net-mode",
+                "无 TUN",
+                if userspace {
+                    "本机程序经 127.0.0.1:18080 的 SOCKS5 进网".into()
+                } else {
+                    "关着，本机有一张网卡".into()
+                },
+                userspace,
+                NetJob::Userspace(!userspace),
+            ));
+        }
+        card = card.child(row(
+            "net-logs",
+            "日志",
+            "内核最近 80 行".into(),
+            "查看",
+            NetJob::Logs,
+        ));
+        if st.probe_running == Some(true) {
+            card = card.child(row(
+                "net-probe",
+                "公开探针",
+                "关掉会从公开页面撤下。以后要再开，得重新配对".into(),
+                "关闭",
+                NetJob::ProbeOff,
+            ));
+        }
+        let down_label = if self.confirm_down {
+            "确认停掉"
+        } else {
+            "停掉"
+        };
+        card = card.child(
+            card_row(false)
+                .child(two_lines(
+                    div()
+                        .text_size(T_SM)
+                        .font_weight(FontWeight::MEDIUM)
+                        .child("停掉服务"),
+                    div()
+                        .text_size(T_XS)
+                        .text_color(fg3())
+                        .child(if self.confirm_down {
+                            "再点一次：卸载系统服务，配置和程序留着"
+                        } else {
+                            "卸载系统服务。配置留着，以后可以再启动"
+                        }),
+                ))
+                .child(pill_sm("net-down", down_label, false).when(!busy, |b| {
+                    b.on_click(cx.listener(|this, _, _, cx| {
+                        if this.confirm_down {
+                            this.confirm_down = false;
+                            this.model
+                                .update(cx, |m, cx| m.run_net_job(NetJob::Down, cx));
+                        } else {
+                            this.confirm_down = true;
+                            cx.notify();
+                        }
+                    }))
+                })),
+        );
+        if let Some((j, ok, text)) = output
+            && matches!(
+                j,
+                NetJob::Restart
+                    | NetJob::UpgradeCheck
+                    | NetJob::Upgrade
+                    | NetJob::AutoUpgrade(_)
+                    | NetJob::Userspace(_)
+                    | NetJob::Logs
+                    | NetJob::ProbeOff
+                    | NetJob::Down
+                    | NetJob::Up
+            )
+        {
+            card = card.child(card_row(false).child(output_box(*ok, text).flex_1()));
+        }
+        section("维护", None, card)
+    }
 }
 
 fn down_card(error: &str) -> Div {
@@ -632,7 +859,7 @@ fn down_card(error: &str) -> Div {
                         div()
                             .text_size(T_XS)
                             .text_color(fg2())
-                            .child("在终端里跑 sudo lolinet restart；日志用 lolinet logs 看。"),
+                            .child("在下面的维护里重启，日志也在那里看。"),
                     ),
             )),
     )

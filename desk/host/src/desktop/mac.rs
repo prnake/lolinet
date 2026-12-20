@@ -23,7 +23,6 @@ use lolidesk_proto::{bitrate, target_size, DisplayInfo, VideoFrame};
 use objc2_core_foundation::{CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType};
 use objc2_core_graphics::{
     CGDisplayCopyDisplayMode, CGDisplayMode, CGMainDisplayID, CGPreflightScreenCaptureAccess,
-    CGRequestScreenCaptureAccess,
 };
 use objc2_core_media::{
     kCMVideoCodecType_H264, CMBlockBufferCopyDataBytes, CMSampleBuffer, CMTimeMake,

@@ -4,7 +4,7 @@
 use std::fs;
 
 use anyhow::Result;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::{CONFIG, RPC, VERSION, probe, service, tool, upgrade};
 
@@ -108,6 +108,99 @@ pub fn show() -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// `lolinet status --json`：Lolidesk.app 用来画状态。没有凭据、密钥、配置原文，也不带公网地址。
+pub fn show_json() -> Result<()> {
+    let svc = service::state();
+    let up = upgrade::Settings::load();
+    let probe = service::probe_state();
+    let node = node();
+    let peers = cli_json("peer");
+    let routes = cli_json("route");
+    let kernel = if node.is_some() && peers.is_some() {
+        "up"
+    } else if std::path::Path::new(CONFIG).exists() || std::path::Path::new("/etc/easytier/loli.toml").exists() {
+        "down"
+    } else {
+        "not_joined"
+    };
+    let body = json!({
+        "version": VERSION,
+        "service": {
+            "installed": svc.is_some(),
+            "running": svc.as_ref().is_some_and(|s| s.running),
+            "manager": svc.as_ref().map(|s| s.manager),
+        },
+        "upgrade": {
+            "auto": up.auto,
+            "scheduled": service::upgrade_scheduled(),
+            "hours": upgrade::INTERVAL_HOURS,
+        },
+        "probe": {
+            "installed": probe.is_some(),
+            "running": probe.as_ref().is_some_and(|p| p.running),
+        },
+        "kernel": kernel,
+        "mode": mode(),
+        "node": node.as_ref().map(public_node),
+        "peers": peers.as_ref().map(public_peers).unwrap_or_else(|| json!([])),
+        "routes": routes.as_ref().map(public_routes).unwrap_or_else(|| json!([])),
+    });
+    println!("{}", serde_json::to_string_pretty(&body)?);
+    Ok(())
+}
+
+/// 节点输出里有整份运行配置（含密钥）和公网信息，只留界面要看的。
+fn public_node(n: &Value) -> Value {
+    let conf = s(n, "config");
+    let userspace = conf.lines().any(|l| l.split('#').next().unwrap_or("").replace(' ', "") == "no_tun=true");
+    json!({
+        "hostname": s(n, "hostname"),
+        "ipv4_addr": s(n, "ipv4_addr"),
+        "version": s(n, "version"),
+        "userspace": userspace,
+    })
+}
+
+fn public_peers(v: &Value) -> Value {
+    let Some(list) = v.as_array() else {
+        return json!([]);
+    };
+    Value::Array(
+        list.iter()
+            .filter(|p| s(p, "cost") != "Local" && !s(p, "ipv4").is_empty())
+            .map(|p| {
+                json!({
+                    "hostname": s(p, "hostname"),
+                    "ipv4": s(p, "ipv4"),
+                    "cost": s(p, "cost"),
+                    "tunnel_proto": s(p, "tunnel_proto"),
+                    "lat_ms": s(p, "lat_ms"),
+                    "loss_rate": s(p, "loss_rate"),
+                })
+            })
+            .collect(),
+    )
+}
+
+fn public_routes(v: &Value) -> Value {
+    let Some(list) = v.as_array() else {
+        return json!([]);
+    };
+    Value::Array(
+        list.iter()
+            .map(|r| {
+                json!({
+                    "ipv4": s(r, "ipv4"),
+                    "next_hop_hostname": s(r, "next_hop_hostname"),
+                    "next_hop_hostname_lat_first": s(r, "next_hop_hostname_lat_first"),
+                    "path_latency": r.get("path_latency").cloned().unwrap_or(Value::Null),
+                    "path_latency_lat_first": r.get("path_latency_lat_first").cloned().unwrap_or(Value::Null),
+                })
+            })
+            .collect(),
+    )
 }
 
 /// TUN 还是 userspace。配置是 600，不是 root 读不到，就问本机内核运行中的配置（管理口不要 root）
