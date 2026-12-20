@@ -42,18 +42,34 @@ pub const VIEWER_QUEUE: usize = 4096;
 
 pub type Events = mpsc::Sender<TermEvent>;
 
-/// 用户的 shell：$SHELL，没有就按系统给个默认。
+/// 用户的 shell：$SHELL，没有就用账号自己的登录 shell。
+/// LaunchAgent 常常不带 $SHELL，不能因此改用另一个 shell，否则用户写在自己 rc 里的 PATH 就丢了。
 pub fn user_shell() -> String {
-    std::env::var("SHELL")
+    if let Some(s) = std::env::var("SHELL")
         .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| {
-            if cfg!(target_os = "macos") {
-                "/bin/zsh".into()
-            } else {
-                "/bin/bash".into()
-            }
-        })
+        .filter(|s| !s.is_empty() && std::path::Path::new(s).is_file())
+    {
+        return s;
+    }
+    if let Some(s) = login_shell() {
+        return s;
+    }
+    if cfg!(target_os = "macos") {
+        "/bin/zsh".into()
+    } else {
+        "/bin/bash".into()
+    }
+}
+
+fn login_shell() -> Option<String> {
+    let pw = unsafe { libc::getpwuid(libc::getuid()) };
+    if pw.is_null() {
+        return None;
+    }
+    let shell = unsafe { std::ffi::CStr::from_ptr((*pw).pw_shell) }
+        .to_str()
+        .ok()?;
+    (!shell.is_empty() && std::path::Path::new(shell).is_file()).then(|| shell.to_owned())
 }
 
 /// 在登录 + 交互 shell 里跑命令（PATH 和 .zshrc 里的东西都在），命令退出后留在 shell 里，会话不会一闪而过。
