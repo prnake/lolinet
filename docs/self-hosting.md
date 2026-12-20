@@ -118,7 +118,7 @@ install -m 644 mesh-probe.service /etc/systemd/system/mesh-probe.service
 systemctl daemon-reload && systemctl enable --now mesh-probe
 ```
 
-The reporter reads peers from `/opt/easytier/easytier-cli` on `127.0.0.1:15888`, and runs as a dynamic user with no root. `python3 reporter.py --once --config /etc/mesh-probe/reporter.json` prints what it would send, without sending it.
+The reporter reads peers from `/opt/easytier/easytier-cli` on `127.0.0.1:15888`, and runs as a dynamic user with no root. It also reports GPU model, utilization and memory when it can read them (`nvidia-smi`, or AMD sysfs). The unit leaves `/dev` visible so `nvidia-smi` can open the driver; copy the unit again if you installed an older one. `python3 reporter.py --once --config /etc/mesh-probe/reporter.json` prints what it would send, without sending it.
 
 ## 5 · Add devices
 

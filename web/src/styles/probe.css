@@ -63,7 +63,7 @@
 .rcard__row--line .rcard__v { text-align: left; }
 .rcard__k { font-size: var(--t-xs); color: var(--fg-3); }
 .rcard__gauge .meter { width: 100%; height: 4px; }
-.rcard__v { font-size: var(--t-xs); color: var(--fg-2); text-align: right; white-space: nowrap; }
+.rcard__v { font-size: var(--t-xs); color: var(--fg-2); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rcard__dim { color: var(--fg-4); }
 .rcard__io { display: inline-block; min-width: 9.5em; }
 .rcard__foot { display: flex; justify-content: space-between; gap: var(--s-3); padding-top: var(--s-3); border-top: 1px solid var(--line); font-size: var(--t-cap); color: var(--fg-4); }

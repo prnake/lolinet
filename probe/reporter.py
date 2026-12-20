@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """lolinet 公开探针上报：每 30 秒把本机负载和 EasyTier 链路签名后推给准入站的 /v1/probe/report。
 
-只读：读 /proc、statvfs 和 `easytier-cli -o json peer`。报接入点之间的链路（overlay 10.188.0.0/24），
-设备只报匿名 id（配置里的 devid_key 对主机名做 HMAC）、是否直连和延迟，名字和地址不出 relay。
+只读：读 /proc、statvfs、GPU（有 nvidia-smi 或 AMD sysfs 才报）和 `easytier-cli -o json peer`。
+报接入点之间的链路（overlay 10.188.0.0/24），设备只报匿名 id（配置里的 devid_key 对主机名做 HMAC）、
+是否直连和延迟，名字和地址不出 relay。GPU 只报型号、利用率和显存，不报序列号、UUID、PCI。
 只用标准库，relay 上的 python3（3.12）直接跑。
 
 配置（JSON，600；systemd 用 LoadCredential 传进来）：
@@ -22,6 +23,7 @@ master 只在 Worker 和$LOLINET_HOME/state/mesh-probe.json 里；一台 relay �
 """
 from __future__ import annotations
 
+import csv
 import hashlib
 import hmac
 import ipaddress
@@ -39,6 +41,8 @@ RPC = "127.0.0.1:15888"
 INTERVAL = 30
 DEVICE_INTERVAL = 60
 INFRA = ipaddress.ip_network("10.188.0.0/24")  # relay / 基础设施段（地址段见 nodes.example.yaml）
+GPU_MAX = 4
+MIB = 1024 * 1024
 
 
 def config() -> dict:
@@ -125,6 +129,97 @@ def num(s) -> float | None:
     return v
 
 
+def clamp_util(v: float | None) -> float | None:
+    if v is None:
+        return None
+    return round(max(0.0, min(100.0, v)), 1)
+
+
+def sys_int(path: str) -> int | None:
+    try:
+        with open(path) as f:
+            return int(f.read().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def gpu_name(s: str | None) -> str | None:
+    if not s:
+        return None
+    name = " ".join(s.split())[:64]
+    return name or None
+
+
+def nvidia_gpus() -> list[dict]:
+    """nvidia-smi 只问型号、利用率和显存。没有命令、超时或失败都当没有。"""
+    smi = shutil.which("nvidia-smi")
+    if not smi:
+        return []
+    try:
+        p = subprocess.run(
+            [smi, "--query-gpu=name,utilization.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=3,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if p.returncode != 0 or not (p.stdout or "").strip():
+        return []
+    out = []
+    for row in csv.reader(p.stdout.strip().splitlines()):
+        if len(row) < 4:
+            continue
+        used, total = num(row[2]), num(row[3])
+        mem = [int(used * MIB), int(total * MIB)] if used is not None and total is not None else None
+        out.append({"name": gpu_name(row[0]), "util": clamp_util(num(row[1])), "mem": mem})
+        if len(out) >= GPU_MAX:
+            break
+    return out
+
+
+def drm_gpus() -> list[dict]:
+    """没有 nvidia-smi 时读 AMD 一类的 sysfs。读不到利用率或显存就填 null，不碰 unique_id。"""
+    try:
+        names = os.listdir("/sys/class/drm")
+    except OSError:
+        return []
+    out = []
+    for n in sorted(names, key=lambda s: (len(s), s)):
+        if not (n.startswith("card") and n[4:].isdigit()):
+            continue
+        dev = os.path.join("/sys/class/drm", n, "device")
+        vendor = None
+        try:
+            with open(os.path.join(dev, "vendor")) as f:
+                vendor = f.read().strip()
+        except OSError:
+            pass
+        busy = sys_int(os.path.join(dev, "gpu_busy_percent"))
+        used = sys_int(os.path.join(dev, "mem_info_vram_used"))
+        total = sys_int(os.path.join(dev, "mem_info_vram_total"))
+        if vendor != "0x1002" and busy is None and total is None:
+            continue
+        name = None
+        try:
+            with open(os.path.join(dev, "product_name")) as f:
+                name = gpu_name(f.read())
+        except OSError:
+            pass
+        if not name:
+            name = "AMD GPU" if vendor == "0x1002" else None
+        mem = [used, total] if used is not None and total is not None else None
+        if not name and busy is None and mem is None:
+            continue
+        out.append({"name": name, "util": clamp_util(float(busy) if busy is not None else None), "mem": mem})
+        if len(out) >= GPU_MAX:
+            break
+    return out
+
+
+def gpus() -> list[dict]:
+    found = nvidia_gpus()
+    return found if found else drm_gpus()
+
+
 def device_id(devid_key: str, hostname: str) -> str:
     """设备的公开 id：d- + HMAC-SHA256(devid_key, EasyTier 主机名) 前 10 位。和 probe/device.py 一致；没有 devid_key 反推不出主机名。"""
     return "d-" + hmac.new(bytes.fromhex(devid_key), hostname.encode(), hashlib.sha256).hexdigest()[:10]
@@ -199,6 +294,7 @@ def sample(seconds: float) -> dict:
         "disk": [(st.f_blocks - st.f_bfree) * st.f_frsize, st.f_blocks * st.f_frsize],
         "net": {"rx": round((r1 - r0) / dt), "tx": round((s1 - s0) / dt), "rx_total": r1, "tx_total": s1},
         "uptime": uptime,
+        "gpus": gpus(),
     }
 
 
