@@ -58,6 +58,8 @@ export type ProbeDevice = {
   os: string | null;
   arch: string | null;
   disks: { label: string | null; total: number | null }[];
+  /** GPU 型号和显存总量（字节）；没有或读不到是空数组。统一内存的 mem 为 null */
+  gpus?: { name: string | null; mem: number | null }[];
   /** 配置写死的位置（城市名）；没写时看 near_region */
   location: string | null;
   /** 离它最近的接入点所在区域（在网里时是实测的） */

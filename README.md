@@ -195,7 +195,7 @@ Here is everything that leaves your machines for the join site:
 
 - **Pairing:** an encrypted device config, for at most 15 minutes.
 - **Probe, relays:** CPU model, OS and EasyTier version, load, memory, disk, traffic, uptime, GPU model, utilization and memory when a GPU is present, and latency to the other relays and to devices (by anonymous id). Relay names are used only to check signatures; the page shows region codes. No GPU serial numbers, UUIDs or PCI addresses.
-- **Probe, devices:** model, CPU, memory, total storage, OS, architecture, and a city or "near <relay city>", under an anonymous id. No hostname, address, serial number or load. Pair with `--no-probe` to send nothing.
+- **Probe, devices:** model, CPU, memory, total storage, GPU model and total video memory, OS, architecture, and a city or "near <relay city>", under an anonymous id. No hostname, address, serial number, UUID, display name, PCI bus id or load. Pair with `--no-probe` to send nothing.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
 

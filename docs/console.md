@@ -97,7 +97,7 @@ The dev server proxies `/v1` to `LOLINET_BASE_URL` (or `https://<network.join>`)
 
 | | |
 | :-- | :-- |
-| **What's on the page** | A headline with the conclusion and six numbers. The topology (relays only). One card per relay: CPU, memory, disk, GPU (when the relay reports one), network speed, traffic, load, uptime, 30-day availability. The latency matrix: click a cell to switch, and see that link's two-way latency over 24 hours. How to join |
+| **What's on the page** | A headline with the conclusion and six numbers. The topology (relays only). One card per relay: CPU, memory, disk, GPU (when the relay reports one), network speed, traffic, load, uptime, 30-day availability. One card per device: model, CPU, memory, GPU, storage, OS, location. The latency matrix: click a cell to switch, and see that link's two-way latency over 24 hours. How to join |
 | **What the bundle leaves out** | The public build uses `meshNodes({ public: true })`: from the node list it keeps only the network's name, title, CIDR, join host and domain suffixes. No relay or device names, no public or overlay addresses, no SNI, no console address. It also imports nothing from `data/store`, which would pull in the console's demo snapshot |
 | **Checked** | `node scripts/check-probe-bundle.mjs` (run after `npm run build`, and in CI) fails if `dist-probe/` contains a device or relay name, an overlay IP, the SNI, the console's domain or a `*_secret` / private-key field name. It also reads the paired devices in `$LOLINET_HOME/state/mesh-devices.json` when present. `--api <URL>` checks a live `/v1/probe` response instead |
 | **Demo** | `?demo`: latency between relays is a real measurement; load, traffic and availability are made up |

@@ -13,8 +13,8 @@ master 只在 Worker 和$LOLINET_HOME/state/mesh-probe.json 里；一台 relay �
 
 设备模式（配置里 "mode": "device"，name 是 d-<10 位十六进制>，由 probe/device.py 生成，和设备名无关）。
 装了 lolinet 的设备用 lolinet 内置的探针（lolinet probe，同样的格式和签名，配对时装）；这里的设备模式留给 Docker 里的设备：
-只报硬件和位置（型号、处理器、内存、存储总量、系统、架构、配置的位置或最近的接入点），每 60 秒一次心跳；
-不报主机名、地址、序列号、负载。macOS 和 Linux 都能跑（macOS 自带的 python3 3.9 就行）。
+只报硬件和位置（型号、处理器、内存、存储总量、GPU 型号和显存总量、系统、架构、配置的位置或最近的接入点），每 60 秒一次心跳；
+不报主机名、地址、序列号、UUID、显示器名字、PCI 总线号、负载、GPU 利用率。macOS 和 Linux 都能跑（macOS 自带的 python3 3.9 就行）。
 
 用法:
   python3 reporter.py                    # 常驻，systemd mesh-probe.service
@@ -56,9 +56,9 @@ def config() -> dict:
         return json.load(f)
 
 
-def run(*cmd: str) -> str:
+def run(*cmd: str, timeout: float = 20) -> str:
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=20).stdout.strip()
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout.strip()
     except (OSError, subprocess.TimeoutExpired):
         return ""
 
@@ -317,7 +317,8 @@ def mac_hardware() -> dict:
     chip = hw.get("chip_type") or hw.get("cpu_type") or cpu_model()
     ver = run("sw_vers", "-productVersion")
     return {"model": model, "chip": chip, "mem": int(run("sysctl", "-n", "hw.memsize") or 0) or None,
-            "os": f"macOS {ver}" if ver else "macOS", "kind": "笔记本" if model and "Book" in model else "Mac"}
+            "os": f"macOS {ver}" if ver else "macOS", "kind": "笔记本" if model and "Book" in model else "Mac",
+            "gpus": mac_gpus(chip)}
 
 
 def linux_hardware(cfg: dict) -> dict:
@@ -334,7 +335,231 @@ def linux_hardware(cfg: dict) -> dict:
         if line.startswith("PRETTY_NAME="):
             pretty = line.split("=", 1)[1].strip().strip('"')
     return {"model": " ".join(x for x in (vendor, product) if x) or None, "chip": cpu_model(), "mem": mem,
-            "os": pretty or "Linux", "kind": "服务器"}
+            "os": pretty or "Linux", "kind": "服务器", "gpus": linux_gpus()}
+
+
+# GPU：最多 4 块，只报型号和显存总量（字节）。不报利用率、温度、功耗、序列号、UUID、显示器名、PCI 地址。
+GPU_NAME_MAX = 64
+
+
+def clip_gpu_name(s) -> str | None:
+    if not isinstance(s, str):
+        return None
+    name = " ".join(s.split())[:GPU_NAME_MAX]
+    return name or None
+
+
+def parse_vram(s, bare_mib: bool = False) -> int | None:
+    """把「8 GB」「8192 MiB」或纯数字换成字节。nvidia-smi 的 nounits 是 MiB。"""
+    if isinstance(s, bool) or s is None:
+        return None
+    if isinstance(s, (int, float)):
+        v = int(s)
+        if v <= 0:
+            return None
+        return v * 1024 * 1024 if bare_mib else v
+    t = str(s).strip().replace(",", "")
+    if not t or t.upper() in ("N/A", "[N/A]", "UNKNOWN"):
+        return None
+    num, i = "", 0
+    while i < len(t) and (t[i].isdigit() or t[i] == "."):
+        num += t[i]
+        i += 1
+    if not num:
+        return None
+    try:
+        v = float(num)
+    except ValueError:
+        return None
+    unit = t[i:].strip().upper().replace("IB", "B")
+    mul = {"": 1024 * 1024 if bare_mib else 1, "B": 1, "KB": 1024, "MB": 1024 ** 2, "GB": 1024 ** 3, "TB": 1024 ** 4}
+    if unit not in mul or v <= 0:
+        return None
+    n = int(v * mul[unit])
+    return n if n > 0 else None
+
+
+def gpu_item(name, mem) -> dict | None:
+    name = clip_gpu_name(name)
+    if not name:
+        return None
+    if not isinstance(mem, int) or mem <= 0:
+        mem = None
+    return {"name": name, "mem": mem}
+
+
+def mac_gpus(chip: str | None) -> list:
+    """macOS：只读 GPU 型号、核数、显存。不碰显示器列表（里面有显示器名、序列号）。Apple 芯片统一内存，显存报 null。"""
+    apple = platform.machine() == "arm64" or (chip or "").startswith("Apple")
+    gpus = []
+    try:
+        items = json.loads(run("system_profiler", "SPDisplaysDataType", "-json", timeout=60) or "{}").get("SPDisplaysDataType") or []
+    except ValueError:
+        items = []
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        # 白名单字段；不读 spdisplays_ndrvs（显示器）和任何 serial / uuid
+        base = clip_gpu_name(it.get("sppci_model") or it.get("_name"))
+        if not base:
+            continue
+        cores = it.get("sppci_cores")
+        try:
+            cores_n = int(str(cores).strip()) if cores not in (None, "") else None
+        except ValueError:
+            cores_n = None
+        if apple:
+            name = f"{base} · {cores_n} 核 GPU" if cores_n and cores_n > 0 else (base if "GPU" in base else f"{base} GPU")
+            mem = None
+        else:
+            name = base
+            raw = it.get("spdisplays_vram") or it.get("spdisplays_vram_shared")
+            mem = raw if isinstance(raw, int) and raw > 0 else parse_vram(raw)
+        item = gpu_item(name, mem)
+        if item:
+            gpus.append(item)
+        if len(gpus) >= GPU_MAX:
+            break
+    if not gpus and apple and chip:
+        item = gpu_item(f"{chip} GPU", None)
+        if item:
+            gpus.append(item)
+    return gpus
+
+
+def pci_slot(path: str) -> str | None:
+    """从 sysfs 的 device 链接取出 PCI 地址，只拿来问 lspci，不写进上报。"""
+    try:
+        name = os.path.basename(os.path.realpath(path))
+    except OSError:
+        return None
+    if name.count(":") >= 1 and all(c in "0123456789abcdefABCDEF:." for c in name):
+        return name
+    return None
+
+
+def lspci_name(slot: str) -> str | None:
+    out = run("lspci", "-D", "-s", slot)
+    if not out:
+        return None
+    rest = out.split(" ", 1)[-1]
+    if ": " not in rest:
+        return None
+    name = rest.split(": ", 1)[1]
+    if " (rev " in name:
+        name = name.split(" (rev ", 1)[0]
+    return clip_gpu_name(name)
+
+
+VENDOR_GPU = {
+    "0x10de": "NVIDIA GPU",
+    "0x1002": "AMD GPU",
+    "0x1022": "AMD GPU",
+    "0x8086": "Intel GPU",
+    "0x1af4": "virtio GPU",
+    "0x15ad": "VMware GPU",
+    "0x1414": "Microsoft GPU",
+}
+
+
+def sysfs_gpu(dev: str) -> dict | None:
+    vendor = (read(os.path.join(dev, "vendor")) or "").lower()
+    slot = pci_slot(dev)
+    name = (lspci_name(slot) if slot else None) or VENDOR_GPU.get(vendor)
+    mem = parse_vram(read(os.path.join(dev, "mem_info_vram_total")))
+    item = gpu_item(name, mem)
+    if not item:
+        return None
+    item["_nv"] = vendor == "0x10de" or "nvidia" in item["name"].lower()
+    return item
+
+
+def device_drm_gpus() -> list:
+    try:
+        names = os.listdir("/sys/class/drm")
+    except OSError:
+        return []
+    cards = []
+    for n in names:
+        if n.startswith("card") and n[4:].isdigit():
+            cards.append(n)
+    cards.sort(key=lambda n: int(n[4:]))
+    gpus = []
+    for n in cards:
+        dev = os.path.join("/sys/class/drm", n, "device")
+        if not os.path.isdir(dev):
+            continue
+        cls = read(os.path.join(dev, "class"))
+        if cls:
+            try:
+                if int(cls, 16) >> 16 != 0x03:
+                    continue
+            except ValueError:
+                pass
+        item = sysfs_gpu(dev)
+        if item:
+            gpus.append(item)
+        if len(gpus) >= GPU_MAX:
+            break
+    return gpus
+
+
+def pci_gpus() -> list:
+    base = "/sys/bus/pci/devices"
+    try:
+        slots = sorted(os.listdir(base))
+    except OSError:
+        return []
+    gpus = []
+    for slot in slots:
+        dev = os.path.join(base, slot)
+        cls = read(os.path.join(dev, "class"))
+        try:
+            if not cls or int(cls, 16) >> 16 != 0x03:
+                continue
+        except ValueError:
+            continue
+        item = sysfs_gpu(dev)
+        if item:
+            gpus.append(item)
+        if len(gpus) >= GPU_MAX:
+            break
+    return gpus
+
+
+def nvidia_smi_gpus() -> list:
+    if not shutil.which("nvidia-smi"):
+        return []
+    # 只要名字和显存总量；不查 uuid、序列号、pci.bus_id、利用率
+    out = run("nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits")
+    gpus = []
+    for line in out.splitlines():
+        parts = [p.strip() for p in line.split(",")]
+        if not parts or not parts[0]:
+            continue
+        mem = parse_vram(parts[1], bare_mib=True) if len(parts) > 1 else None
+        item = gpu_item(parts[0], mem)
+        if item:
+            gpus.append(item)
+        if len(gpus) >= GPU_MAX:
+            break
+    return gpus
+
+
+def linux_gpus() -> list:
+    """Linux：先 sysfs / lspci，有 nvidia-smi 再用它补 NVIDIA 的名字和显存。读不到就空数组。"""
+    found = device_drm_gpus() or pci_gpus()
+    nv = nvidia_smi_gpus()
+    if nv:
+        found = [g for g in found if not g.get("_nv")] + nv
+    out = []
+    for g in found:
+        item = gpu_item(g.get("name"), g.get("mem"))
+        if item:
+            out.append(item)
+        if len(out) >= GPU_MAX:
+            break
+    return out
 
 
 def hardware(cfg: dict) -> dict:

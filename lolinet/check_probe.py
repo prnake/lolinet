@@ -200,9 +200,12 @@ def run(exe: str) -> None:
     check(UNIT.exists(), f"内置探针的服务文件 {UNIT}")
     wait_for(f"{a['name']} 上报且验签通过", lambda: got(a["name"]))
     dev = got(a["name"])[0]["device"]
-    check({"kind", "model", "chip", "cores", "mem", "os", "arch", "disks", "location", "near"} <= set(dev), f"上报字段齐：{dev}")
-    check(dev["location"] == "CI" and dev["cores"] and dev["arch"] and dev["disks"], "上报内容有值")
-    check(not {"hostname", "ip", "ipv4", "serial", "load"} & set(dev), "没有主机名、地址、序列号、负载")
+    check({"kind", "model", "chip", "cores", "mem", "os", "arch", "disks", "gpus", "location", "near"} <= set(dev), f"上报字段齐：{dev}")
+    check(dev["location"] == "CI" and dev["cores"] and dev["arch"] and dev["disks"] and isinstance(dev["gpus"], list), "上报内容有值")
+    check(not {"hostname", "ip", "ipv4", "serial", "uuid", "load"} & set(dev), "没有主机名、地址、序列号、负载")
+    for g in dev["gpus"]:
+        check(isinstance(g, dict) and set(g) <= {"name", "mem"} and g.get("name"), f"GPU 只留型号和显存：{g}")
+        check(not {"serial", "uuid", "pci", "bus", "util", "temp"} & set(g), f"GPU 没有序列号和负载：{g}")
     wait_for("探针进程在", lambda: len(probe_pids()) == 1)
     check(user_of(probe_pids()[0]) == "nobody", "探针进程降到了 nobody")
     check(f"运行中 · {a['name']}" in sh(BIN, "status"), "lolinet status 显示探针在跑")

@@ -81,18 +81,18 @@ export function demoSnapshot(): ProbeSnapshot {
     };
   });
   for (const r of relays) r.uptime30 = r.days.reduce((a, d) => a + (d.up ?? 0), 0) / r.days.length;
-  const blank = { kind: null, model: null, chip: null, cores: null, mem: null, os: null, arch: null, disks: [], location: null };
+  const blank = { kind: null, model: null, chip: null, cores: null, mem: null, os: null, arch: null, disks: [], gpus: [], location: null };
   const devices: ProbeDevice[] = [
     { id: "d-demo000001", kind: "Mac", model: "Mac mini", chip: "Apple M4", cores: 10, mem: 16 * 2 ** 30, os: "macOS 26.1", arch: "arm64",
-      disks: [{ label: null, total: 512e9 }], location: null, near_region: "cn-beijing",
+      disks: [{ label: null, total: 512e9 }], gpus: [{ name: "Apple M4 · 10 核 GPU", mem: null }], location: null, near_region: "cn-beijing",
       links: [{ region: "cn-beijing", lat: 12 }, { region: "cn-shanghai", lat: 36 }], status: "online", online: true, hardware: true, last_seen: now },
     { id: "d-demo000002", kind: "NAS", model: "四盘位 NAS", chip: "Intel(R) N100", cores: 4, mem: 16 * 2 ** 30, os: "Debian 12", arch: "x86_64",
-      disks: [{ label: "卷 1", total: 1e12 }, { label: "卷 2", total: 8e12 }], location: null, near_region: "cn-shanghai",
+      disks: [{ label: "卷 1", total: 1e12 }, { label: "卷 2", total: 8e12 }], gpus: [{ name: "Intel UHD Graphics", mem: null }], location: null, near_region: "cn-shanghai",
       links: [{ region: "cn-shanghai", lat: 8 }, { region: "cn-hongkong", lat: 41 }], status: "online", online: true, hardware: true, last_seen: now },
     { id: "d-demo000003", ...blank, near_region: "cn-hongkong", links: [{ region: "cn-hongkong", lat: 61 }],
       status: "online", online: true, hardware: false, last_seen: now },
     { id: "d-demo000004", kind: "笔记本", model: "MacBook Air", chip: "Apple M3", cores: 8, mem: 8 * 2 ** 30, os: "macOS 26.1", arch: "arm64",
-      disks: [{ label: null, total: 256e9 }], location: "新加坡", near_region: "ap-southeast-1", links: [],
+      disks: [{ label: null, total: 256e9 }], gpus: [{ name: "Apple M3 · 8 核 GPU", mem: null }], location: "新加坡", near_region: "ap-southeast-1", links: [],
       status: "standby", online: false, hardware: true, last_seen: now - 40 },
   ];
   return { now, interval: 30, relays, peers: 3, devices };
