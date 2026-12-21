@@ -1,0 +1,400 @@
+diff --git a/easytier-contrib/easytier-uptime/src/health_checker.rs b/easytier-contrib/easytier-uptime/src/health_checker.rs
+index fa5bda4..6cdea9e 100644
+--- a/easytier-contrib/easytier-uptime/src/health_checker.rs
++++ b/easytier-contrib/easytier-uptime/src/health_checker.rs
+@@ -385,6 +385,7 @@ impl HealthChecker {
+             .parse()
+             .with_context(|| "failed to parse peer uri")?,
+             peer_public_key: None,
++            cost_ms: None,
+         }]);
+ 
+         let inst_id = inst_id.unwrap_or(uuid::Uuid::new_v4());
+diff --git a/easytier-core/src/config/api_input.rs b/easytier-core/src/config/api_input.rs
+index 62dd96c..a9eb67b 100644
+--- a/easytier-core/src/config/api_input.rs
++++ b/easytier-core/src/config/api_input.rs
+@@ -209,6 +209,7 @@ fn parse_peer(peer: &manage::NetworkPeerConfig) -> Result<Option<PeerConfig>, an
+             .parse()
+             .with_context(|| format!("failed to parse peer uri: {}", uri))?,
+         peer_public_key: peer.peer_public_key.clone(),
++        cost_ms: None,
+     }))
+ }
+ 
+@@ -234,6 +235,7 @@ fn parse_peer_urls(peer_urls: &[String]) -> Result<Vec<PeerConfig>, anyhow::Erro
+                 .parse()
+                 .with_context(|| format!("failed to parse peer uri: {}", peer_url))?,
+             peer_public_key: None,
++            cost_ms: None,
+         });
+     }
+     Ok(peers)
+@@ -304,6 +306,7 @@ impl NetworkConfigExt for NetworkConfig {
+                             format!("failed to parse public server uri: {}", public_server_url)
+                         })?,
+                         peer_public_key: None,
++                        cost_ms: None,
+                     }]);
+                 } else {
+                     cfg.set_peers(peers);
+diff --git a/easytier-core/src/config/toml.rs b/easytier-core/src/config/toml.rs
+index 8169286..5b57fd3 100644
+--- a/easytier-core/src/config/toml.rs
++++ b/easytier-core/src/config/toml.rs
+@@ -405,6 +405,9 @@ impl Default for NetworkIdentity {
+ pub struct PeerConfig {
+     pub uri: url::Url,
+     pub peer_public_key: Option<String>,
++    /// lolinet：这条 peer 的选路代价（毫秒）。不写就用实测延迟和丢包。
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub cost_ms: Option<i32>,
+ }
+ 
+ #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+diff --git a/easytier-core/src/instance/config.rs b/easytier-core/src/instance/config.rs
+index 7bfdd23..0ddfe7c 100644
+--- a/easytier-core/src/instance/config.rs
++++ b/easytier-core/src/instance/config.rs
+@@ -195,6 +195,12 @@ impl CoreInstanceConfig {
+             .into_iter()
+             .filter(|peer| host.accepts_runtime_url(&peer.uri))
+             .collect::<Vec<_>>();
++        // lolinet：带 cost_ms 的 peer 记下来，选路和挑连接都用这个代价
++        crate::peers::route_cost::register_peer_costs(
++            peers
++                .iter()
++                .map(|peer| (peer.uri.to_string(), peer.cost_ms)),
++        );
+         let proxy_networks = if host.ignore_unsupported_config && !host.proxy_enabled {
+             Vec::new()
+         } else {
+diff --git a/easytier-core/src/peers/conn/peer.rs b/easytier-core/src/peers/conn/peer.rs
+index 3f92d11..169a9e3 100644
+--- a/easytier-core/src/peers/conn/peer.rs
++++ b/easytier-core/src/peers/conn/peer.rs
+@@ -262,9 +262,11 @@ impl Peer {
+             .conns
+             .iter()
+             .min_by_key(|conn| {
+-                conn_latency_sort_key(
+-                    conn.value().get_stats().latency_us,
+-                    conn.value().is_hole_punched(),
++                let c = conn.value();
++                let info = c.get_conn_info();
++                (
++                    conn_latency_sort_key(c.get_stats().latency_us, c.is_hole_punched()).0,
++                    crate::peers::route_cost::conn_cost_ms(&info),
+                 )
+             })
+             .map(|conn| conn.value().clone());
+@@ -295,7 +297,7 @@ impl Peer {
+                     && !c.is_closed()
+                     && !(c.is_hole_punched() && c.get_stats().latency_us == 0)
+             })
+-            .min_by_key(|conn| conn.value().get_stats().latency_us)
++            .min_by_key(|conn| crate::peers::route_cost::conn_cost_ms(&conn.value().get_conn_info()))
+             .map(|conn| conn.value().clone());
+         cache.store(selected.clone());
+         selected
+diff --git a/easytier-core/src/peers/conn/peer_map.rs b/easytier-core/src/peers/conn/peer_map.rs
+index f48ea0a..971f19b 100644
+--- a/easytier-core/src/peers/conn/peer_map.rs
++++ b/easytier-core/src/peers/conn/peer_map.rs
+@@ -466,20 +466,17 @@ pub(crate) async fn direct_peer_info(peer_maps: &[Arc<PeerMap>]) -> PeerInfoForG
+                 break;
+             }
+         }
+-        let Some(min_lat) = conns
+-            .into_iter()
+-            .flatten()
+-            .map(|conn| conn.stats.as_ref().unwrap().latency_us)
+-            .min()
+-        else {
++        let Some(conns) = conns else {
++            continue;
++        };
++        // lolinet：代价看 cost_ms、丢包和是否测到延迟，不再把没测到的连接报成 1 ms
++        let Some(cost) = crate::peers::route_cost::peer_cost_ms(&conns) else {
+             continue;
+         };
+ 
+         ret.direct_peers.insert(
+             peer,
+-            DirectConnectedPeerInfo {
+-                latency_ms: std::cmp::max(1, (min_lat as u32 / 1000) as i32),
+-            },
++            DirectConnectedPeerInfo { latency_ms: cost },
+         );
+     }
+     ret
+diff --git a/easytier-core/src/peers/mod.rs b/easytier-core/src/peers/mod.rs
+index abd980b..691c8e3 100644
+--- a/easytier-core/src/peers/mod.rs
++++ b/easytier-core/src/peers/mod.rs
+@@ -12,6 +12,7 @@ pub(crate) mod peer_rpc;
+ pub mod public_ipv6;
+ pub(crate) mod relay_peer_map;
+ pub(crate) mod route;
++pub(crate) mod route_cost;
+ pub(crate) mod traffic_metrics;
+ mod util;
+ pub(crate) mod whitelist;
+diff --git a/easytier-proto/src/peer_rpc.rs b/easytier-proto/src/peer_rpc.rs
+index 79252d4..070f3c5 100644
+--- a/easytier-proto/src/peer_rpc.rs
++++ b/easytier-proto/src/peer_rpc.rs
+@@ -112,18 +112,27 @@ impl From<Vec<crate::api::instance::PeerInfo>> for PeerInfoForGlobalMap {
+     fn from(peers: Vec<crate::api::instance::PeerInfo>) -> Self {
+         let mut peer_map = BTreeMap::new();
+         for peer in peers {
+-            let Some(min_lat) = peer
++            // lolinet：没测到的不当 1 ms；丢包抬高代价。配置里的 cost_ms 由 core 的 direct_peer_info 处理。
++            let Some(cost) = peer
+                 .conns
+                 .iter()
+-                .map(|conn| conn.stats.as_ref().unwrap().latency_us)
++                .filter(|conn| !conn.is_closed)
++                .map(|conn| {
++                    let latency_us = conn.stats.as_ref().map(|s| s.latency_us).unwrap_or(0);
++                    if latency_us == 0 {
++                        return 10_000;
++                    }
++                    let lat = std::cmp::max(1, (latency_us / 1000) as i32);
++                    let loss = (conn.loss_rate as f64).clamp(0.0, 0.90);
++                    let survive = 1.0 - loss;
++                    ((lat as f64) / (survive * survive)).round().clamp(1.0, 30_000.0) as i32
++                })
+                 .min()
+             else {
+                 continue;
+             };
+ 
+-            let dp_info = DirectConnectedPeerInfo {
+-                latency_ms: std::cmp::max(1, (min_lat as u32 / 1000) as i32),
+-            };
++            let dp_info = DirectConnectedPeerInfo { latency_ms: cost };
+ 
+             peer_map.insert(peer.peer_id, dp_info);
+         }
+diff --git a/easytier/src/core.rs b/easytier/src/core.rs
+index 2dcf3ca..a186c0a 100644
+--- a/easytier/src/core.rs
++++ b/easytier/src/core.rs
+@@ -1053,6 +1053,7 @@ impl NetworkOptions {
+                         .parse()
+                         .with_context(|| format!("failed to parse peer uri: {}", p))?,
+                     peer_public_key: None,
++                    cost_ms: None,
+                 });
+             }
+             cfg.set_peers(peers);
+@@ -1090,6 +1091,7 @@ impl NetworkOptions {
+                     format!("failed to parse external node uri: {}", external_nodes)
+                 })?,
+                 peer_public_key: None,
++                cost_ms: None,
+             });
+             cfg.set_peers(old_peers);
+         }
+diff --git a/easytier/src/tests/credential_tests.rs b/easytier/src/tests/credential_tests.rs
+index 3b86efa..6f57f34 100644
+--- a/easytier/src/tests/credential_tests.rs
++++ b/easytier/src/tests/credential_tests.rs
+@@ -1184,6 +1184,7 @@ async fn credential_basic_connectivity(#[case] pin_admin: bool) {
+         cred_config.set_peers(vec![PeerConfig {
+             uri: "tcp://10.1.1.1:11010".parse().unwrap(),
+             peer_public_key: Some(admin_public_key),
++            cost_ms: None,
+         }]);
+     }
+     let mut cred_inst = Instance::new_with_process_runtime(cred_config, process_runtime.clone());
+@@ -1283,6 +1284,7 @@ async fn credential_rejects_incorrect_admin_pin() {
+     cred_config.set_peers(vec![PeerConfig {
+         uri: "tcp://10.1.1.1:11010".parse().unwrap(),
+         peer_public_key: Some(incorrect_admin_public_key),
++        cost_ms: None,
+     }]);
+ 
+     let mut cred_inst = Instance::new_with_process_runtime(cred_config, process_runtime.clone());
+diff --git a/easytier-core/src/peers/route_cost.rs b/easytier-core/src/peers/route_cost.rs
+new file mode 100644
+index 0000000..a553909
+--- /dev/null
++++ b/easytier-core/src/peers/route_cost.rs
+@@ -0,0 +1,175 @@
++//! lolinet：一条直连的选路代价。
++//!
++//! `[[peer]]` 上的 `cost_ms` 覆盖这条连接的实测延迟，专线可以按这个数决定优先级。
++//! 丢包按 `1 / (1 - loss)^2` 抬高代价，50% 丢包大约是四倍。
++//! 还没测到延迟的连接记 10000 ms，不再被报成 1 ms。
++
++use std::{
++    collections::HashMap,
++    sync::{Mutex, OnceLock},
++};
++
++use crate::proto::core_peer::peer::PeerConnInfo;
++
++/// 还没测到延迟时的代价。比任何正常路径都大，但链路仍留在图里。
++pub const UNMEASURED_MS: i32 = 10_000;
++const MAX_MS: i32 = 30_000;
++const MAX_COST_MS: i32 = 10_000;
++
++static COSTS: OnceLock<Mutex<HashMap<String, i32>>> = OnceLock::new();
++
++fn table() -> &'static Mutex<HashMap<String, i32>> {
++    COSTS.get_or_init(|| Mutex::new(HashMap::new()))
++}
++
++/// `tcp://10.0.0.1:11010` → `10.0.0.1:11010`。tcp 和 udp 共用端口时算同一条专线。
++pub fn endpoint_key(url: &str) -> Option<String> {
++    let parsed = url::Url::parse(url).ok()?;
++    let host = parsed.host_str()?.trim_matches(|c| c == '[' || c == ']');
++    let port = parsed.port_or_known_default()?;
++    Some(format!("{}:{port}", host.to_ascii_lowercase()))
++}
++
++/// 记下配置里带 `cost_ms` 的 peer。同一地址后写的覆盖先写的；不清空整张表，免得同进程里的另一个实例被抹掉。
++pub fn register_peer_costs(peers: impl IntoIterator<Item = (String, Option<i32>)>) {
++    let mut map = table().lock().unwrap();
++    for (uri, cost) in peers {
++        let Some(cost) = cost.filter(|c| (1..=MAX_COST_MS).contains(c)) else {
++            continue;
++        };
++        if let Some(key) = endpoint_key(&uri) {
++            map.insert(key, cost);
++        }
++    }
++}
++
++fn configured_cost(conn: &PeerConnInfo) -> Option<i32> {
++    let tunnel = conn.tunnel.as_ref()?;
++    let map = table().lock().unwrap();
++    for raw in [
++        tunnel.remote_addr.as_ref().map(|u| u.url.as_str()),
++        tunnel.resolved_remote_addr.as_ref().map(|u| u.url.as_str()),
++    ]
++    .into_iter()
++    .flatten()
++    {
++        if let Some(key) = endpoint_key(raw)
++            && let Some(cost) = map.get(&key)
++        {
++            return Some(*cost);
++        }
++    }
++    None
++}
++
++/// 丢包抬高代价。loss 是 0–1；超过 90% 按 90% 算，避免除零。
++pub fn apply_loss(base_ms: i32, loss_rate: f32) -> i32 {
++    let loss = (loss_rate as f64).clamp(0.0, 0.90);
++    let survive = 1.0 - loss;
++    let factor = 1.0 / (survive * survive);
++    ((base_ms.max(1) as f64) * factor)
++        .round()
++        .clamp(1.0, MAX_MS as f64) as i32
++}
++
++/// 一条连接的选路代价（毫秒）。
++pub fn conn_cost_ms(conn: &PeerConnInfo) -> i32 {
++    let latency_us = conn.stats.as_ref().map(|s| s.latency_us).unwrap_or(0);
++    if let Some(cost) = configured_cost(conn) {
++        return apply_loss(cost, conn.loss_rate);
++    }
++    if latency_us == 0 {
++        return UNMEASURED_MS;
++    }
++    let lat = std::cmp::max(1, (latency_us / 1000) as i32);
++    apply_loss(lat, conn.loss_rate)
++}
++
++/// 一个 peer 的代价。
++///
++/// 对端拨进来的连接，远端地址是临时端口，对不上配置里的 URI。
++/// 只要本端拨出去的连接对上了 `cost_ms`，就用这些配置代价，外加本端拨出、但没写代价的连接的实测值。
++/// 入站连接的 1 ms 实测不能把专线代价盖掉。
++pub fn peer_cost_ms(conns: &[PeerConnInfo]) -> Option<i32> {
++    let live: Vec<&PeerConnInfo> = conns.iter().filter(|c| !c.is_closed).collect();
++    if live.is_empty() {
++        return None;
++    }
++    let mut costs = Vec::new();
++    for conn in &live {
++        if let Some(cost) = configured_cost(conn) {
++            costs.push(apply_loss(cost, conn.loss_rate));
++        } else if conn.is_client {
++            costs.push(conn_cost_ms(conn));
++        }
++    }
++    if costs.is_empty() {
++        return live.iter().map(|c| conn_cost_ms(c)).min();
++    }
++    costs.into_iter().min()
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::proto::core_peer::peer::PeerConnStats;
++
++    fn conn(latency_us: u64, loss: f32, remote: &str) -> PeerConnInfo {
++        PeerConnInfo {
++            stats: Some(PeerConnStats {
++                latency_us,
++                ..Default::default()
++            }),
++            loss_rate: loss,
++            is_client: true,
++            tunnel: Some(crate::proto::common::TunnelInfo {
++                remote_addr: Some(crate::proto::common::Url {
++                    url: remote.to_string(),
++                }),
++                ..Default::default()
++            }),
++            ..Default::default()
++        }
++    }
++
++    #[test]
++    fn unmeasured_is_not_one_millisecond() {
++        let c = conn(0, 0.0, "tcp://203.0.113.8:11010");
++        assert_eq!(conn_cost_ms(&c), UNMEASURED_MS);
++    }
++
++    #[test]
++    fn half_loss_costs_about_four_times() {
++        let clean = conn(50_000, 0.0, "tcp://203.0.113.8:11010");
++        let lossy = conn(50_000, 0.5, "tcp://203.0.113.9:11010");
++        assert_eq!(conn_cost_ms(&clean), 50);
++        assert_eq!(conn_cost_ms(&lossy), 200);
++    }
++
++    #[test]
++    fn configured_cost_beats_measured_latency() {
++        register_peer_costs([("tcp://203.0.113.20:11010".into(), Some(12))]);
++        let c = conn(80_000, 0.0, "tcp://203.0.113.20:11010");
++        assert_eq!(conn_cost_ms(&c), 12);
++        // 专线自己也丢包时，代价跟着抬高，好让备份路顶上
++        let lossy = conn(80_000, 0.5, "udp://203.0.113.20:11010");
++        assert_eq!(conn_cost_ms(&lossy), 48);
++    }
++
++    #[test]
++    fn inbound_measure_does_not_hide_configured_cost() {
++        register_peer_costs([("tcp://203.0.113.21:11010".into(), Some(40))]);
++        let outbound = conn(80_000, 0.0, "tcp://203.0.113.21:11010");
++        let mut inbound = conn(200, 0.0, "tcp://203.0.113.99:40000");
++        inbound.is_client = false;
++        assert_eq!(peer_cost_ms(&[outbound, inbound]), Some(40));
++    }
++
++    #[test]
++    fn endpoint_key_ignores_scheme() {
++        assert_eq!(
++            endpoint_key("wss://203.0.113.4:443/?sni=example.com").as_deref(),
++            Some("203.0.113.4:443")
++        );
++    }
++}

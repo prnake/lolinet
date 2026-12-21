@@ -218,6 +218,8 @@ mod tests {
             direct: true,
             proto: "udp".into(),
             lat_ms: Some(1.0),
+            loss: None,
+            via: None,
             relay,
         }
     }

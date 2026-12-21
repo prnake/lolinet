@@ -46,6 +46,7 @@ const QUIT_KEY: &str = "ctrl-shift-q";
 /// 初始化 gpui-kit、主题、按键（窗口和测试都用）。
 pub fn init(cx: &mut App) {
     gpui_kit::init(cx);
+    theme::boot_appearance();
     theme::install(cx);
     #[cfg(target_os = "macos")]
     let mut keys = vec![

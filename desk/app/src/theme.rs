@@ -4,7 +4,38 @@
 //! 两层：这里的常量给自己画的元素用；[`install`] 把同一套颜色做成 gpui-kit 的主题，
 //! 让现成组件（菜单、弹层、输入框、提示、对话框、通知）也是这个样子。
 
-use std::{borrow::Cow, rc::Rc};
+use std::{
+    borrow::Cow,
+    rc::Rc,
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+/// macOS 启动时读系统外观。Linux 一直是猫眼深色。
+static MAC_DARK: AtomicBool = AtomicBool::new(false);
+
+pub fn boot_appearance() {
+    #[cfg(target_os = "macos")]
+    {
+        let dark = std::process::Command::new("defaults")
+            .args(["read", "-g", "AppleInterfaceStyle"])
+            .output()
+            .ok()
+            .is_some_and(|o| String::from_utf8_lossy(&o.stdout).contains("Dark"));
+        MAC_DARK.store(dark, Ordering::Relaxed);
+    }
+}
+
+fn mac_dark() -> bool {
+    MAC_DARK.load(Ordering::Relaxed)
+}
+
+fn mac_rgb(light: u32, dark: u32, fallback: u32) -> Hsla {
+    if cfg!(target_os = "macos") {
+        c(rgb(if mac_dark() { dark } else { light }))
+    } else {
+        c(rgb(fallback))
+    }
+}
 
 use gpui_kit::component::{Theme, ThemeConfig};
 use gpui_kit::{App, Hsla, Pixels, Rgba, px, rgb, rgba};
@@ -15,93 +46,199 @@ fn c(v: Rgba) -> Hsla {
 
 // 底
 pub fn void() -> Hsla {
-    c(rgb(0x000000))
+    mac_rgb(0xf2f2f7, 0x1c1c1e, 0x000000)
 }
 pub fn ink1() -> Hsla {
-    c(rgb(0x0a0a0c))
+    mac_rgb(0xe5e5ea, 0x2c2c2e, 0x0a0a0c)
 }
 pub fn ink2() -> Hsla {
-    c(rgb(0x111114))
+    mac_rgb(0xffffff, 0x2c2c2e, 0x111114)
 }
 pub fn ink3() -> Hsla {
-    c(rgb(0x18181c))
+    mac_rgb(0xf2f2f7, 0x3a3a3c, 0x18181c)
 }
 pub fn ink4() -> Hsla {
-    c(rgb(0x222228))
+    mac_rgb(0xe5e5ea, 0x48484a, 0x222228)
+}
+/// 远程桌面和终端画面后面仍是黑的，不跟设置页的底色走。
+pub fn stage() -> Hsla {
+    c(rgb(0x000000))
 }
 /// rgb(255 255 255 / 0.07)
 pub fn line1() -> Hsla {
-    c(rgba(0xffffff12))
+    if cfg!(target_os = "macos") {
+        c(if mac_dark() {
+            rgba(0xffffff1f)
+        } else {
+            rgba(0x3c3c432e)
+        })
+    } else {
+        c(rgba(0xffffff12))
+    }
 }
 /// rgb(255 255 255 / 0.12)
 pub fn line2() -> Hsla {
-    c(rgba(0xffffff1f))
+    if cfg!(target_os = "macos") {
+        c(if mac_dark() {
+            rgba(0xffffff33)
+        } else {
+            rgba(0x3c3c434d)
+        })
+    } else {
+        c(rgba(0xffffff1f))
+    }
 }
 /// rgb(255 255 255 / 0.22)
 pub fn line3() -> Hsla {
-    c(rgba(0xffffff38))
+    if cfg!(target_os = "macos") {
+        c(if mac_dark() {
+            rgba(0xffffff47)
+        } else {
+            rgba(0x3c3c4366)
+        })
+    } else {
+        c(rgba(0xffffff38))
+    }
 }
 
 // 字
 pub fn fg() -> Hsla {
-    c(rgb(0xf2f2f3))
+    mac_rgb(0x1c1c1e, 0xf5f5f7, 0xf2f2f3)
 }
 /// 64% 白
 pub fn fg2() -> Hsla {
-    c(rgba(0xffffffa3))
+    if cfg!(target_os = "macos") {
+        c(if mac_dark() {
+            rgba(0xebebf599)
+        } else {
+            rgba(0x3c3c43b3)
+        })
+    } else {
+        c(rgba(0xffffffa3))
+    }
 }
 /// 42% 白
 pub fn fg3() -> Hsla {
-    c(rgba(0xffffff6b))
+    if cfg!(target_os = "macos") {
+        c(if mac_dark() {
+            rgba(0xebebf54d)
+        } else {
+            rgba(0x3c3c4399)
+        })
+    } else {
+        c(rgba(0xffffff6b))
+    }
 }
 /// 24% 白
 pub fn fg4() -> Hsla {
-    c(rgba(0xffffff3d))
+    if cfg!(target_os = "macos") {
+        c(if mac_dark() {
+            rgba(0xebebf533)
+        } else {
+            rgba(0x3c3c434d)
+        })
+    } else {
+        c(rgba(0xffffff3d))
+    }
 }
 
 // 白胶囊
 pub fn solid() -> Hsla {
-    c(rgb(0xf2f2f3))
+    mac_rgb(0x007aff, 0x0a84ff, 0xf2f2f3)
 }
 pub fn solid_hover() -> Hsla {
-    c(rgb(0xffffff))
+    mac_rgb(0x0066d6, 0x409cff, 0xffffff)
 }
 pub fn solid_ink() -> Hsla {
-    c(rgb(0x000000))
+    mac_rgb(0xffffff, 0xffffff, 0x000000)
 }
 
 // 猫眼绿
 pub fn eye() -> Hsla {
-    c(rgb(0xceff1c))
+    mac_rgb(0x34c759, 0x30d158, 0xceff1c)
 }
 pub fn eye_ink() -> Hsla {
     c(rgb(0x0c0f00))
 }
 pub fn eye_wash() -> Hsla {
-    c(rgba(0xceff1c14))
+    if cfg!(target_os = "macos") {
+        c(if mac_dark() {
+            rgba(0x30d15824)
+        } else {
+            rgba(0x34c7591f)
+        })
+    } else {
+        c(rgba(0xceff1c14))
+    }
 }
 pub fn eye_line() -> Hsla {
-    c(rgba(0xceff1c52))
+    if cfg!(target_os = "macos") {
+        c(if mac_dark() {
+            rgba(0x30d15866)
+        } else {
+            rgba(0x34c75966)
+        })
+    } else {
+        c(rgba(0xceff1c52))
+    }
 }
 
 // 状态色
 pub fn warn() -> Hsla {
-    c(rgb(0xffb224))
+    mac_rgb(0xff9500, 0xff9f0a, 0xffb224)
 }
 pub fn warn_wash() -> Hsla {
-    c(rgba(0xffb22414))
+    if cfg!(target_os = "macos") {
+        c(rgba(0xff950024))
+    } else {
+        c(rgba(0xffb22414))
+    }
 }
 pub fn warn_line() -> Hsla {
-    c(rgba(0xffb2244d))
+    if cfg!(target_os = "macos") {
+        c(rgba(0xff950066))
+    } else {
+        c(rgba(0xffb2244d))
+    }
 }
 pub fn bad() -> Hsla {
-    c(rgb(0xff5c49))
+    mac_rgb(0xff3b30, 0xff453a, 0xff5c49)
 }
 pub fn bad_wash() -> Hsla {
-    c(rgba(0xff5c491a))
+    if cfg!(target_os = "macos") {
+        c(rgba(0xff3b3024))
+    } else {
+        c(rgba(0xff5c491a))
+    }
 }
 pub fn bad_line() -> Hsla {
-    c(rgba(0xff5c4966))
+    if cfg!(target_os = "macos") {
+        c(rgba(0xff3b3066))
+    } else {
+        c(rgba(0xff5c4966))
+    }
+}
+
+/// 开关和勾选打开时，钮和勾的颜色。macOS 是白的。
+pub fn on_ink() -> Hsla {
+    if cfg!(target_os = "macos") {
+        c(rgb(0xffffff))
+    } else {
+        eye_ink()
+    }
+}
+
+/// 侧栏选中行的底。macOS 用系统蓝的淡底。
+pub fn select_wash() -> Hsla {
+    if cfg!(target_os = "macos") {
+        c(if mac_dark() {
+            rgba(0x0a84ff38)
+        } else {
+            rgba(0x007aff24)
+        })
+    } else {
+        ink3()
+    }
 }
 
 /// 浮在画面上的工具条：近黑、86% 不透明
@@ -117,8 +254,16 @@ pub fn shadow() -> Hsla {
 }
 
 // 字体：Geist 管界面，Geist Mono 管一切机器给的东西（地址、指纹、延迟、尺寸）
-pub const SANS: &str = "Geist";
-pub const MONO: &str = "Geist Mono";
+pub const SANS: &str = if cfg!(target_os = "macos") {
+    "PingFang SC"
+} else {
+    "Geist"
+};
+pub const MONO: &str = if cfg!(target_os = "macos") {
+    "Menlo"
+} else {
+    "Geist Mono"
+};
 
 // 字号：操作界面以 13 为正文
 pub const T_CAP: Pixels = px(11.);
@@ -133,7 +278,11 @@ pub const T_2XL: Pixels = px(32.);
 pub const R_XS: Pixels = px(6.);
 pub const R_SM: Pixels = px(8.);
 pub const R_MD: Pixels = px(12.);
-pub const R_LG: Pixels = px(16.);
+pub const R_LG: Pixels = if cfg!(target_os = "macos") {
+    px(12.)
+} else {
+    px(16.)
+};
 pub const R_PILL: Pixels = px(999.);
 
 /// 侧栏宽度
@@ -229,13 +378,121 @@ const THEME: &str = r##"{
   }
 }"##;
 
+const THEME_MAC_LIGHT: &str = r##"{
+  "name": "Apple",
+  "mode": "light",
+  "font.family": "PingFang SC",
+  "font.size": 13,
+  "mono_font.family": "Menlo",
+  "mono_font.size": 12,
+  "radius": 10,
+  "radius.lg": 12,
+  "shadow": true,
+  "colors": {
+    "background": "#f2f2f7",
+    "foreground": "#1c1c1e",
+    "border": "#3c3c434d",
+    "input.border": "#3c3c434d",
+    "ring": "#007aff",
+    "caret": "#007aff",
+    "selection.background": "#007aff38",
+    "overlay": "#00000066",
+    "window.border": "#3c3c432e",
+    "popover.background": "#ffffff",
+    "popover.foreground": "#1c1c1e",
+    "muted.background": "#f2f2f7",
+    "muted.foreground": "#3c3c4399",
+    "accent.background": "#007aff14",
+    "accent.foreground": "#1c1c1e",
+    "primary.background": "#007aff",
+    "primary.hover.background": "#0066d6",
+    "primary.active.background": "#0055b3",
+    "primary.foreground": "#ffffff",
+    "secondary.background": "#ffffff",
+    "secondary.hover.background": "#f2f2f7",
+    "secondary.active.background": "#e5e5ea",
+    "secondary.foreground": "#1c1c1e",
+    "danger.background": "#ff3b30",
+    "danger.foreground": "#ffffff",
+    "warning.background": "#ff9500",
+    "warning.foreground": "#000000",
+    "success.background": "#34c759",
+    "success.foreground": "#ffffff",
+    "info.background": "#007aff",
+    "info.foreground": "#ffffff",
+    "scrollbar.background": "#00000000",
+    "scrollbar.thumb.background": "#3c3c434d",
+    "title_bar.background": "#f2f2f7",
+    "sidebar.background": "#f2f2f7",
+    "sidebar.foreground": "#1c1c1e",
+    "sidebar.border": "#3c3c432e",
+    "sidebar.accent.background": "#ffffff",
+    "list.hover.background": "#0000000a",
+    "list.active.background": "#007aff1f",
+    "list.active.border": "#007aff",
+    "switch.background": "#e5e5ea",
+    "link": "#007aff"
+  }
+}"##;
+
+const THEME_MAC_DARK: &str = r##"{
+  "name": "Apple Dark",
+  "mode": "dark",
+  "font.family": "PingFang SC",
+  "font.size": 13,
+  "mono_font.family": "Menlo",
+  "mono_font.size": 12,
+  "radius": 10,
+  "radius.lg": 12,
+  "shadow": true,
+  "colors": {
+    "background": "#1c1c1e",
+    "foreground": "#f5f5f7",
+    "border": "#ffffff33",
+    "input.border": "#ffffff33",
+    "ring": "#0a84ff",
+    "caret": "#0a84ff",
+    "selection.background": "#0a84ff38",
+    "overlay": "#0000009e",
+    "window.border": "#ffffff1f",
+    "popover.background": "#2c2c2e",
+    "popover.foreground": "#f5f5f7",
+    "muted.background": "#2c2c2e",
+    "muted.foreground": "#ebebf599",
+    "accent.background": "#0a84ff24",
+    "accent.foreground": "#f5f5f7",
+    "primary.background": "#0a84ff",
+    "primary.foreground": "#ffffff",
+    "secondary.background": "#2c2c2e",
+    "secondary.foreground": "#f5f5f7",
+    "danger.background": "#ff453a",
+    "danger.foreground": "#ffffff",
+    "success.background": "#30d158",
+    "success.foreground": "#000000",
+    "sidebar.background": "#1c1c1e",
+    "sidebar.foreground": "#f5f5f7",
+    "list.active.border": "#0a84ff",
+    "switch.background": "#39393d",
+    "link": "#0a84ff"
+  }
+}"##;
+
 /// 装字体和主题。在 `gpui_kit::init` 之后调。
 pub fn install(cx: &mut App) {
     let fonts: Vec<Cow<'static, [u8]>> = FONTS.iter().map(|b| Cow::Borrowed(*b)).collect();
     if let Err(e) = cx.text_system().add_fonts(fonts) {
         tracing::warn!("装字体：{e:#}");
     }
-    let config: ThemeConfig = match serde_json::from_str(THEME) {
+    let theme_json = if cfg!(target_os = "macos") {
+        if mac_dark() {
+            THEME_MAC_DARK
+        } else {
+            THEME_MAC_LIGHT
+        }
+    } else {
+        THEME
+    };
+    let config: ThemeConfig = match serde_json::from_str(theme_json) {
         Ok(c) => c,
         Err(e) => {
             tracing::warn!("主题：{e:#}");
@@ -247,6 +504,11 @@ pub fn install(cx: &mut App) {
         theme.apply_config(&config);
         theme.font_family = SANS.into();
         theme.mono_font_family = MONO.into();
+        theme.mode = if cfg!(target_os = "macos") && !mac_dark() {
+            gpui_kit::component::ThemeMode::Light
+        } else {
+            gpui_kit::component::ThemeMode::Dark
+        };
         theme.font_size = T_SM;
         theme.radius = R_SM;
         theme.radius_lg = R_LG;
@@ -262,5 +524,8 @@ mod tests {
         let c: gpui_kit::component::ThemeConfig = serde_json::from_str(super::THEME).unwrap();
         assert!(c.mode.is_dark());
         assert_eq!(c.font_family.as_deref(), Some("Geist"));
+        let light: gpui_kit::component::ThemeConfig =
+            serde_json::from_str(super::THEME_MAC_LIGHT).unwrap();
+        assert!(!light.mode.is_dark());
     }
 }

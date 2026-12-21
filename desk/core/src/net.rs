@@ -237,13 +237,16 @@ pub async fn connect(
 ) -> Result<(Arc<Client>, [u8; 32])> {
     let (cfg, pin) = client_config(pinned)?;
     let endpoint = endpoint_for(addr)?;
-    let conn = tokio::time::timeout(
-        Duration::from_secs(10),
-        endpoint.connect_with(cfg, addr, proto::SERVER_NAME)?,
-    )
-    .await
-    .with_context(|| format!("连 {addr} 超时"))?
-    .with_context(|| format!("连 {addr}"))?;
+    // 本机 host 没在听时，回环上不用等满 10 秒
+    let wait = if addr.ip().is_loopback() {
+        Duration::from_secs(2)
+    } else {
+        Duration::from_secs(10)
+    };
+    let conn = tokio::time::timeout(wait, endpoint.connect_with(cfg, addr, proto::SERVER_NAME)?)
+        .await
+        .with_context(|| format!("连 {addr} 超时"))?
+        .with_context(|| format!("连 {addr}"))?;
     let fp = pin.seen.lock().unwrap().context("握手没拿到证书指纹")?;
 
     let (mut send, mut recv) = open(&conn, StreamKind::Control).await?;
@@ -256,7 +259,13 @@ pub async fn connect(
         },
     )
     .await?;
-    let welcome = match proto::recv::<ControlResp>(&mut recv).await? {
+    let hello = tokio::time::timeout(
+        Duration::from_secs(8),
+        proto::recv::<ControlResp>(&mut recv),
+    )
+    .await
+    .context("主机没有回应 Hello")??;
+    let welcome = match hello {
         Some(ControlResp::Welcome {
             host,
             os,
@@ -305,8 +314,9 @@ impl Client {
         let mut guard = self.control.lock().await;
         let (send, recv) = &mut *guard;
         proto::send(send, &req).await?;
-        proto::recv::<ControlResp>(recv)
-            .await?
+        tokio::time::timeout(Duration::from_secs(20), proto::recv::<ControlResp>(recv))
+            .await
+            .context("主机没有回应")??
             .context("控制流被主机关了")
     }
 

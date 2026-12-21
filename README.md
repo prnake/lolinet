@@ -29,7 +29,7 @@ lolinet puts the computers you code on (a laptop, a NAS, cloud boxes, a server a
 
 - **Join with one line.** `curl <join site>/i | sudo sh -s <pairing code>` installs the client, a background service and auto-upgrade. A code works once, for 15 minutes. The same line without a code installs or upgrades the client on a device that is already in.
 - **No shared network secret.** Every device gets its own credential from your console. A credential lasts at most a year, can't be reused, and can be revoked on its own. A device's config holds no network secret.
-- **Built for cross-border links.** Devices reach relays over WSS on port 443 with a TLS server name you choose. TCP rides inside KCP, so ISP shaping of long TCP flows doesn't slow it down. Traffic takes the lowest-latency path across a full mesh of relays.
+- **Built for cross-border links.** Devices reach relays over WSS on port 443 with a TLS server name you choose. TCP rides inside KCP, so ISP shaping of long TCP flows doesn't slow it down. Traffic takes the lowest-cost path across a full mesh of relays. Cost follows latency, rises with packet loss, and a dedicated line can be given its own cost.
 - **One small binary.** `lolinet` has patched EasyTier built in. It installs the launchd or systemd service, shows which peers are direct and which are relayed, and upgrades itself only after checking the sha256 and test-running the new version.
 
 It's for you if your machines sit on several networks (home, office, cloud, inside and outside mainland China) and you're willing to run a few small relays and one Cloudflare Worker. If you want a hosted service with nothing to run, use Tailscale or plain EasyTier.
@@ -79,7 +79,7 @@ lolinet cli …                         # stock easytier-cli (lolinet core … i
 
 ## How it fits together
 
-The core is [EasyTier](https://github.com/EasyTier/EasyTier) with four small patches. Everything around it (the CLI, join site, pairing, console and public probe) was vibe coded with Claude.
+The core is [EasyTier](https://github.com/EasyTier/EasyTier) with five small patches. Everything around it (the CLI, join site, pairing, console and public probe) was vibe coded with Claude.
 
 ```
 device ──wss :443, your SNI──▶ relay ◀── tcp / udp, every pair ──▶ relay ◀──▶ relay …
@@ -159,14 +159,14 @@ Relays and devices send HMAC-signed reports to the join site, and its home page 
 
 ### lolidesk
 
-A remote terminal and remote desktop that run over the network, shipped separately from `lolinet`. Terminal sessions live on the host in Ghostty's terminal core (libghostty-vt), which streams its screen to each client. A dropped connection loses nothing, sessions come back with their history after a host restart, several clients can watch one session, and new sessions can start a coding agent. On a macOS host, the desktop streams hardware-encoded H.264 over QUIC datagrams at the resolution, frame rate and quality you pick. The desktop app is built with [GPUI](https://github.com/zed-industries/zed); it can also join the Mac to the network from a pairing code, list the nodes and their latency, invite another computer or a phone (with a QR code), switch the exit node, and walk you through the two macOS permissions. There is also a command-line client. Agents on any machine can use a host's screen and keyboard through `lolidesk mcp <host>`, an MCP server, with the same macOS permissions as the remote desktop and nothing new to grant; while a person is using the computer, agent input waits. One QUIC connection carries everything; the host's certificate is pinned on first use. Computers pair with each other: ask once and the other side agrees, or use a pairing code or share link; every paired device has its own key that the host lists with its last connection and can revoke. See [lolidesk](docs/lolidesk.md).
+A remote terminal and remote desktop that run over the network, shipped separately from `lolinet`. Terminal sessions live on the host in Ghostty's terminal core (libghostty-vt), which streams its screen to each client. A dropped connection loses nothing, sessions come back with their history after a host restart, several clients can watch one session, and new sessions can start a coding agent. On a macOS host, the desktop streams hardware-encoded H.264 over QUIC datagrams at the resolution, frame rate and quality you pick. The desktop app is built with [GPUI](https://github.com/zed-industries/zed); it can also join the Mac to the network from a pairing code, list the nodes with the path, latency and loss, invite another computer or a phone (with a QR code), switch the exit node and traffic routing, and restart, upgrade or stop the lolinet service. On macOS the window follows the system appearance. It also walks you through the two macOS permissions. There is also a command-line client. Agents on any machine can use a host's screen and keyboard through `lolidesk mcp <host>`, an MCP server, with the same macOS permissions as the remote desktop and nothing new to grant; while a person is using the computer, agent input waits. One QUIC connection carries everything; the host's certificate is pinned on first use. Computers pair with each other: ask once and the other side agrees, or use a pairing code or share link; every paired device has its own key that the host lists with its last connection and can revoke. See [lolidesk](docs/lolidesk.md).
 
 ## What's in this repository
 
 | Path | Contents |
 | :-- | :-- |
 | [`lolinet/`](lolinet/README.md) | Source of the `lolinet` CLI, `build.sh`, and the release manifest generator |
-| `easytier/`, `patches/` | The pinned EasyTier version, the four patches, and the checks that prove them |
+| `easytier/`, `patches/` | The pinned EasyTier version, the five patches, and the checks that prove them |
 | `join/` | The join site: Cloudflare Worker, `install.sh`, `deploy.py` |
 | `scripts/` | `pair.py` issues pairing codes, `revoke.py` revokes, `device_config.py` renders configs |
 | `probe/` | The relays' public probe reporter (Python standard library only). Devices use the one built into `lolinet` (`lolinet probe`, same format and signature) |

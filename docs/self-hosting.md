@@ -43,7 +43,7 @@ Every key is described in the [reference](reference.md#nodesyaml). Set `LOLINET_
 The scripts that create relays are tied to one cloud provider, so they aren't in this repository. Whatever you use, each relay needs:
 
 1. **EasyTier v2.7.0.** The `easytier-<platform>.tar.gz` packages in a release are the patched build of the same version.
-2. **Secure mode and private mode**, listening on TCP, UDP and WSS (443), with every relay connected to every other relay.
+2. **Secure mode and private mode**, listening on TCP, UDP and WSS (443), with every relay connected to every other relay. Turn on `latency_first` on the relays. If some relays share a dedicated line or a private network, list those paths under `links` in `nodes.yaml` and paste the peers printed by `uv run scripts/relay_config.py --name <relay>`. Put the same `links` in the manager's `config.json`.
 3. **The admin port on loopback.** EasyTier v2.7.0 ignores `rpc_portal` in the config file, so pass `--rpc-portal 127.0.0.1:15888` on the command line. Otherwise it listens on `0.0.0.0`.
 4. **A DNS name**: `<relay>.edge.example.com` pointing at its public address.
 

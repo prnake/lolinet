@@ -88,10 +88,44 @@ def render(name: str, overlay_ip: str, credential_secret: str, peers: list[str] 
         if transport == "wss":
             udp_uri = f"udp://{host}:{rs[p]['et_port']}"
             lines += ["", "[[peer]]", f"# {p}.{net['edge_zone']} udp", f"uri = {q(udp_uri)}"]
+    # 专线：节点清单 links 里写了这台，就再连对方的内网地址，并用 latency_ms / priority 当选路代价
+    lines += underlay_peer_lines(name, NODES.get("links"))
     # 终端设备开延迟优先：默认「最少跳数」有直连就直发，不看延迟；开了才会按全网延迟表经最近 relay 中转。relay 保持默认。
     # enable_kcp_proxy：TCP 流包进 KCP/UDP，绕开运营商对出境 TCP 的整形（2026-11-08 实测本机到香港下载 67 -> 150 Mbps）
     lines += ["", "[flags]", "private_mode = true", "latency_first = true", "enable_kcp_proxy = true", ""]
     return "\n".join(lines)
+
+
+def link_cost(link: dict) -> int | None:
+    """专线的选路代价。latency_ms 优先；只写了 priority 时，数字越小越优先，直接当毫秒用。"""
+    raw = link.get("latency_ms", link.get("priority"))
+    if raw is None:
+        return None
+    cost = int(raw)
+    if not 1 <= cost <= 10000:
+        raise SystemExit(f"专线代价要在 1–10000：{link}")
+    return cost
+
+
+def underlay_peer_lines(name: str, links: list | None) -> list[str]:
+    """这台在 links 里的内网 peer。两端都要能拨到对方写的地址；relay 本来就在听 TCP/UDP。"""
+    lines: list[str] = []
+    for link in links or []:
+        if name == link.get("a"):
+            peer, addr = link.get("b"), link.get("a_dials")
+        elif name == link.get("b"):
+            peer, addr = link.get("a"), link.get("b_dials")
+        else:
+            continue
+        if not peer or not addr:
+            raise SystemExit(f"专线要有 a、b、a_dials、b_dials：{link}")
+        port = int(link.get("port") or 11010)
+        cost = link_cost(link)
+        for scheme in ("tcp", "udp"):
+            lines += ["", "[[peer]]", f"# underlay {peer}", f"uri = {q(f'{scheme}://{addr}:{port}')}"]
+            if cost is not None:
+                lines.append(f"cost_ms = {cost}")
+    return lines
 
 
 def main() -> None:

@@ -39,6 +39,13 @@ relays:
   - {name: gavial,    region: ap-southeast-1, zone: ap-southeast-1d, net: 115, overlay_ip: 10.188.0.15, wss_port: 443}
   - {name: silence,   region: us-west-1,      zone: us-west-1b,      net: 116, overlay_ip: 10.188.0.16, wss_port: 443}
 
+# 专线或同城内网。a_dials 是 a 用来连 b 的地址，b_dials 是 b 用来连 a 的地址。
+# latency_ms 是选路代价，越小越优先；只写 priority 时也是数字越小越优先。不写就用实测延迟。
+# 公网 peer 仍保留。relay 要开 latency_first，多跳的专线才会压过一跳但更贵的公网或打洞。
+# links:
+#   - {a: chen, b: surtr,  a_dials: 10.114.0.14, b_dials: 10.111.0.11, port: 11010, latency_ms: 32}
+#   - {a: chen, b: gavial, a_dials: 10.115.0.15, b_dials: 10.111.0.11, port: 11010, latency_ms: 45}
+
 # 地址段：10.188.0.0/24 relay，10.188.1.0/24 服务主机，10.188.16.0/20 人用电脑（TUN），10.188.32.0/20 无 TUN 客户端
 devices:
   - {name: laptop, os: macos-arm64, mode: tun, overlay_ip: 10.188.16.10, peers: [surtr, hoshiguma, gavial]}

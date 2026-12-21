@@ -29,7 +29,7 @@ lolinet 把你写代码用的机器（笔记本、NAS、云上的机器、家里
 
 - **一行命令入网。** `curl <准入站>/i | sudo sh -s <配对码>` 装好客户端、后台服务和自动升级。配对码 15 分钟内有效，只能用一次。已经入网的设备，同一行不带配对码就是装上或升级客户端。
 - **没有共享的网络密钥。** 每台设备一条控制台签发的凭据，最长 1 年、不可复用，可以单独吊销。设备配置里没有 network secret。
-- **为跨境链路做的。** 设备经 wss 443 连 relay，TLS 的 SNI 由你定。TCP 包进 KCP 走 UDP，绕开运营商对长 TCP 流的整形。按全网延迟表选路，relay 之间全互联。
+- **为跨境链路做的。** 设备经 wss 443 连 relay，TLS 的 SNI 由你定。TCP 包进 KCP 走 UDP，绕开运营商对长 TCP 流的整形。按全网代价选路，relay 之间全互联。代价跟延迟走，丢包会抬高代价；专线可以单独设代价。
 - **一个小二进制。** `lolinet` 里编进了打过补丁的 EasyTier。它负责装 launchd / systemd 服务，告诉你哪些节点是直连、哪些是中转；自动升级前先校验 sha256，再试跑一次新版本。
 
 如果你的机器分散在好几张网里（家里、公司、云上、境内境外），又愿意开几台小 relay、部署一个 Cloudflare Worker，它就适合你。想要什么都不用运维的托管服务，用 Tailscale 或原版 EasyTier 就行。
@@ -79,7 +79,7 @@ lolinet cli …                         # 原版 easytier-cli（lolinet core …
 
 ## 怎么连起来的
 
-内核是 [EasyTier](https://github.com/EasyTier/EasyTier)，打了四个小补丁。外面这层（命令行、准入站、配对、控制台、公开探针）是和 Claude 一起 vibe coding 写出来的。
+内核是 [EasyTier](https://github.com/EasyTier/EasyTier)，打了五个小补丁。外面这层（命令行、准入站、配对、控制台、公开探针）是和 Claude 一起 vibe coding 写出来的。
 
 ```
 设备 ──wss 443，自定义 SNI──▶ relay ◀── tcp / udp 两两互联 ──▶ relay ◀──▶ relay …
@@ -159,14 +159,14 @@ relay 和设备签名（HMAC）后把状态报给准入站，准入站首页展�
 
 ### lolidesk
 
-跑在这张网里的远程终端和远程桌面，和 `lolinet` 分开发包。终端会话在主机上，跑在 Ghostty 的终端核心（libghostty-vt）里，主机把屏幕同步给每个客户端。断线不丢，主机重启后会话带着历史回来，多个客户端可以同看一个会话，新会话可以直接起一个 coding agent。主机是 macOS 时，桌面画面用硬件编码的 H.264，经 QUIC datagram 传，分辨率、帧率和画质自己选。图形客户端用 [GPUI](https://github.com/zed-industries/zed) 写，还能用配对码把这台 Mac 加进网、列出各节点和延迟、邀请别的电脑或手机（手机扫二维码）、开关出口节点，并一步步带你开好 macOS 的两个授权。另有命令行客户端。网里任何一台机器上的 agent 都能经 `lolidesk mcp <主机>`（一个 MCP 服务）用那台的屏幕和键鼠，用的是远程桌面那份 macOS 授权，不用再授权；有人正在用这台电脑时，agent 的输入先等着。所有东西走一条 QUIC 连接，主机证书第一次连上时记住，之后钉扎。电脑之间要先配对：请求一次、对方同意，或者用配对码、分享链接；每台配对过的设备有自己的钥匙，主机列得出它最近什么时候连过，可以单独吊销。详见 [lolidesk（英文）](docs/lolidesk.md)。
+跑在这张网里的远程终端和远程桌面，和 `lolinet` 分开发包。终端会话在主机上，跑在 Ghostty 的终端核心（libghostty-vt）里，主机把屏幕同步给每个客户端。断线不丢，主机重启后会话带着历史回来，多个客户端可以同看一个会话，新会话可以直接起一个 coding agent。主机是 macOS 时，桌面画面用硬件编码的 H.264，经 QUIC datagram 传，分辨率、帧率和画质自己选。图形客户端用 [GPUI](https://github.com/zed-industries/zed) 写，还能用配对码把这台 Mac 加进网、列出各节点的路径、延迟和丢包、邀请别的电脑或手机（手机扫二维码）、开关出口节点和分流，以及重启、升级或停掉 lolinet 服务。macOS 上窗口跟着系统外观走。它也会一步步带你开好 macOS 的两个授权。另有命令行客户端。网里任何一台机器上的 agent 都能经 `lolidesk mcp <主机>`（一个 MCP 服务）用那台的屏幕和键鼠，用的是远程桌面那份 macOS 授权，不用再授权；有人正在用这台电脑时，agent 的输入先等着。所有东西走一条 QUIC 连接，主机证书第一次连上时记住，之后钉扎。电脑之间要先配对：请求一次、对方同意，或者用配对码、分享链接；每台配对过的设备有自己的钥匙，主机列得出它最近什么时候连过，可以单独吊销。详见 [lolidesk（英文）](docs/lolidesk.md)。
 
 ## 仓库里有什么
 
 | 路径 | 内容 |
 | :-- | :-- |
 | [`lolinet/`](lolinet/README.md) | `lolinet` 命令行的源码、`build.sh`、发布清单生成脚本 |
-| `easytier/`、`patches/` | 钉住的 EasyTier 版本、四个补丁、实测脚本 |
+| `easytier/`、`patches/` | 钉住的 EasyTier 版本、五个补丁、实测脚本 |
 | `join/` | 准入站：Cloudflare Worker、`install.sh`、`deploy.py` |
 | `scripts/` | `pair.py` 出配对码，`revoke.py` 吊销，`device_config.py` 渲染配置 |
 | `probe/` | relay 的公开探针上报（只用 Python 标准库）。设备的探针编在 `lolinet` 里（`lolinet probe`，格式和签名相同） |

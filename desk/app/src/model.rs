@@ -378,6 +378,17 @@ pub enum NetJob {
     InstallCli,
     /// Linux：加到应用菜单
     InstallMenu,
+    Restart,
+    UpgradeCheck,
+    Upgrade,
+    AutoUpgrade(bool),
+    Userspace(bool),
+    Logs,
+    ProbeOff,
+    /// 停掉并卸载系统服务，配置留着
+    Down,
+    /// 用现有配置把服务装回来并启动
+    Up,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -607,7 +618,7 @@ impl Model {
         };
         h.retry.due = None;
         h.epoch += 1;
-        h.error.clear();
+        // 重连期间留着上一次的错误，免得界面闪成空白
         let epoch = h.epoch;
         let Some(fp) = hex::decode(&h.fingerprint)
             .ok()
@@ -1904,6 +1915,15 @@ impl Model {
                 NetJob::Mihomo(on) => backend.set_mihomo(*on),
                 NetJob::InstallCli => backend.install_cli(),
                 NetJob::InstallMenu => backend.install_menu(),
+                NetJob::Restart => backend.restart(),
+                NetJob::UpgradeCheck => backend.upgrade(true),
+                NetJob::Upgrade => backend.upgrade(false),
+                NetJob::AutoUpgrade(on) => backend.set_auto_upgrade(*on),
+                NetJob::Userspace(on) => backend.set_userspace(*on),
+                NetJob::Logs => backend.logs(),
+                NetJob::ProbeOff => backend.probe_off(),
+                NetJob::Down => backend.stop(),
+                NetJob::Up => backend.start(),
             }
         });
         cx.spawn(async move |this, cx| {
@@ -1928,6 +1948,26 @@ impl Model {
                     (NetJob::InstallMenu, true) => {
                         Some((ToastKind::Success, "加到应用菜单了".into()))
                     }
+                    (NetJob::Restart, true) => Some((ToastKind::Success, "lolinet 已重启".into())),
+                    (NetJob::Upgrade, true) => Some((ToastKind::Success, "升级做完了".into())),
+                    (NetJob::AutoUpgrade(true), true) => {
+                        Some((ToastKind::Success, "自动升级开了".into()))
+                    }
+                    (NetJob::AutoUpgrade(false), true) => {
+                        Some((ToastKind::Info, "自动升级关了".into()))
+                    }
+                    (NetJob::Userspace(true), true) => {
+                        Some((ToastKind::Success, "已换成无 TUN".into()))
+                    }
+                    (NetJob::Userspace(false), true) => {
+                        Some((ToastKind::Success, "已换成 TUN".into()))
+                    }
+                    (NetJob::ProbeOff, true) => Some((ToastKind::Info, "公开探针关了".into())),
+                    (NetJob::Down, true) => {
+                        Some((ToastKind::Info, "lolinet 服务停了，配置还在".into()))
+                    }
+                    (NetJob::Up, true) => Some((ToastKind::Success, "lolinet 服务起来了".into())),
+                    (NetJob::UpgradeCheck, true) | (NetJob::Logs, true) => None,
                     (_, false) => Some((ToastKind::Error, first_line(&text))),
                 };
                 m.net.output = Some((job, ok, text));

@@ -71,7 +71,11 @@ struct Args {
 #[derive(Subcommand)]
 enum Cmd {
     /// 服务、本机、接入点和设备（不带子命令时就是这个）
-    Status,
+    Status {
+        /// 给 Lolidesk.app 用的 JSON，不含凭据和密钥
+        #[arg(long)]
+        json: bool,
+    },
     /// 节点表（easytier-cli peer）
     Peers,
     /// 路由表（easytier-cli route）
@@ -282,8 +286,14 @@ fn main() -> ExitCode {
 }
 
 fn lolinet(args: Args) -> Result<()> {
-    match args.cmd.unwrap_or(Cmd::Status) {
-        Cmd::Status => status::show(),
+    match args.cmd.unwrap_or(Cmd::Status { json: false }) {
+        Cmd::Status { json } => {
+            if json {
+                status::show_json()
+            } else {
+                status::show()
+            }
+        }
         Cmd::Peers => Err(exec_as("easytier-cli", ["peer"])),
         Cmd::Routes => Err(exec_as("easytier-cli", ["route"])),
         Cmd::Up { config, base_url, upgrade_source, auto_upgrade, userspace, tun } => {

@@ -261,10 +261,13 @@ fn sections(model: &Entity<Model>, h: &HostState, info: &AccessInfo, now: u64) -
         out.push(
             card()
                 .child(
-                    card_row(true).child(
+                    card_row(true).items_start().child(
                         div()
+                            .flex_1()
+                            .min_w_0()
                             .text_size(T_SM)
                             .text_color(fg3())
+                            .whitespace_normal()
                             .child("还没有设备配对。别的电脑在侧栏「网里的设备」里点「连接」，这里会弹框问你；或者点右上角「新配对码」。"),
                     ),
                 )
@@ -273,9 +276,12 @@ fn sections(model: &Entity<Model>, h: &HostState, info: &AccessInfo, now: u64) -
     }
     out.push(
         div()
+            .w_full()
+            .min_w_0()
             .px(px(4.))
             .text_size(T_CAP)
             .text_color(fg3())
+            .whitespace_normal()
             .child(if owner {
                 "吊销一台设备：它马上断开，它发的分享链接和经那些链接进来的设备一起失效。吊销配对码：用它配对的设备一起失效。"
             } else {

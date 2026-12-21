@@ -25,11 +25,19 @@ pub fn dot(color: Hsla, size: f32) -> Div {
     div().size(px(size)).flex_none().rounded_full().bg(color)
 }
 
-/// 小标题：11 号等宽、最淡的字色。
+/// 小标题。macOS 用系统字体，和设置页的分组标题一样；别处是 11 号等宽。
 pub fn caption(text: impl Into<SharedString>) -> Div {
     div()
-        .font_family(MONO)
-        .text_size(T_CAP)
+        .font_family(if cfg!(target_os = "macos") {
+            SANS
+        } else {
+            MONO
+        })
+        .text_size(if cfg!(target_os = "macos") {
+            T_XS
+        } else {
+            T_CAP
+        })
         .text_color(fg3())
         .child(text.into())
 }
@@ -118,27 +126,34 @@ pub fn pill_sm(
         .text_size(T_XS)
 }
 
-/// 开关：开是猫眼绿底、黑钮，关是深底、灰钮。`busy` 时半透明、不能点。
+/// 开关：开是绿底，关是灰底。macOS 的钮是白的。`busy` 时半透明、不能点。
 pub fn switch(id: impl Into<ElementId>, on: bool, busy: bool) -> Stateful<Div> {
+    let mac = cfg!(target_os = "macos");
     div()
         .id(id)
         .flex()
         .flex_none()
         .items_center()
-        .w(px(36.))
-        .h(px(20.))
+        .w(px(if mac { 40. } else { 36. }))
+        .h(px(if mac { 24. } else { 20. }))
         .p(px(2.))
         .rounded(R_PILL)
-        .border_1()
+        .when(!mac, |d| d.border_1())
         .when(on, |d| d.justify_end().bg(eye()).border_color(eye()))
         .when(!on, |d| d.bg(ink4()).border_color(line2()))
         .when(busy, |d| d.opacity(0.5))
         .when(!busy, |d| d.cursor_pointer())
         .child(
             div()
-                .size(px(14.))
+                .size(px(if mac { 20. } else { 14. }))
                 .rounded_full()
-                .bg(if on { eye_ink() } else { fg2() }),
+                .bg(if on {
+                    on_ink()
+                } else if mac {
+                    solid_ink()
+                } else {
+                    fg2()
+                }),
         )
 }
 
@@ -167,7 +182,7 @@ pub fn checkbox(
                 .when(on, |d| d.bg(eye()).border_color(eye()))
                 .when(!on, |d| d.bg(ink1()).border_color(line3()))
                 .when(on, |d| {
-                    d.child(icon(crate::assets::ic::CHECK, 12., eye_ink()))
+                    d.child(icon(crate::assets::ic::CHECK, 12., on_ink()))
                 }),
         )
         .child(div().text_size(T_SM).child(label.into()))
@@ -221,9 +236,9 @@ pub fn badge(text: impl Into<SharedString>, color: Hsla, wash: Hsla) -> Div {
         .child(text.into())
 }
 
-/// 侧栏的一行：悬停亮一层；选中时再亮一层、左边一道猫眼绿。
+/// 侧栏的一行：悬停亮一层；选中时再亮一层、左边一道猫眼绿。macOS 选中是系统蓝的淡底。
 pub fn side_row(id: impl Into<ElementId>, selected: bool) -> Stateful<Div> {
-    div()
+    let row = div()
         .id(id)
         .flex()
         .flex_none()
@@ -233,9 +248,14 @@ pub fn side_row(id: impl Into<ElementId>, selected: bool) -> Stateful<Div> {
         .px(px(10.))
         .rounded(R_SM)
         .text_color(fg())
-        .cursor_pointer()
-        .when(selected, |s| s.bg(ink3()).shadow(vec![inset_bar()]))
-        .when(!selected, |s| s.hover(|s| s.bg(ink2())))
+        .cursor_pointer();
+    if cfg!(target_os = "macos") {
+        row.when(selected, |s| s.bg(select_wash()))
+            .when(!selected, |s| s.hover(|s| s.bg(ink3())))
+    } else {
+        row.when(selected, |s| s.bg(ink3()).shadow(vec![inset_bar()]))
+            .when(!selected, |s| s.hover(|s| s.bg(ink2())))
+    }
 }
 
 /// 选中行左边那道 2 px 的猫眼绿：内阴影，跟着圆角弯。
