@@ -339,7 +339,6 @@ def linux_hardware(cfg: dict) -> dict:
 
 
 # GPU：最多 4 块，只报型号和显存总量（字节）。不报利用率、温度、功耗、序列号、UUID、显示器名、PCI 地址。
-GPU_MAX = 4
 GPU_NAME_MAX = 64
 
 
@@ -475,7 +474,7 @@ def sysfs_gpu(dev: str) -> dict | None:
     return item
 
 
-def drm_gpus() -> list:
+def device_drm_gpus() -> list:
     try:
         names = os.listdir("/sys/class/drm")
     except OSError:
@@ -549,7 +548,7 @@ def nvidia_smi_gpus() -> list:
 
 def linux_gpus() -> list:
     """Linux：先 sysfs / lspci，有 nvidia-smi 再用它补 NVIDIA 的名字和显存。读不到就空数组。"""
-    found = drm_gpus() or pci_gpus()
+    found = device_drm_gpus() or pci_gpus()
     nv = nvidia_smi_gpus()
     if nv:
         found = [g for g in found if not g.get("_nv")] + nv
