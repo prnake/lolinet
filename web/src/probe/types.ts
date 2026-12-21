@@ -18,6 +18,8 @@ export type Host = {
   disk: Pair | null;
   /** rx / tx：字节每秒；*_total：开机以来字节数 */
   net: { rx: number | null; tx: number | null; rx_total: number | null; tx_total: number | null };
+  /** 最多 4 块。没有 GPU 或旧上报没有这一项时，卡片不画这一行 */
+  gpus?: { name: string | null; util: number | null; mem: Pair | null }[] | null;
 };
 
 /** peer 是对端 relay 的区域代码 */

@@ -48,6 +48,15 @@ export function demoSnapshot(): ProbeSnapshot {
         swap: [0, 0],
         disk: [(6 + r() * 5) * 2 ** 30, 39 * 2 ** 30],
         net: { rx: Math.round(jit(rx)), tx: Math.round(jit(tx)), rx_total: (40 + r() * 300) * 2 ** 30, tx_total: (30 + r() * 260) * 2 ** 30 },
+        // 编出来的加速卡，不是真机器。多数接入点没有 GPU，卡片上就不画这一行
+        gpus: region === "cn-hongkong"
+          ? [{ name: "示例加速卡 16G", util: Math.round(jit(18 + r() * 20) * 10) / 10, mem: [(3 + r() * 4) * 2 ** 30, 16 * 2 ** 30] }]
+          : region === "us-west-1"
+            ? [
+                { name: "示例加速卡 8G", util: Math.round(jit(4 + r() * 8) * 10) / 10, mem: [(1 + r()) * 2 ** 30, 8 * 2 ** 30] },
+                { name: "示例加速卡 8G", util: null, mem: null },
+              ]
+            : [],
       },
       et: {
         ok: true,

@@ -212,6 +212,14 @@ async function manager(req, env, path) {
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const str = (v, n) => (typeof v === "string" ? v.slice(0, n) : null);
 const pair = (v) => (Array.isArray(v) && v.length === 2 ? v.map(num) : null);
+const gpu = (v) => {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const util = num(v.util);
+  const name = str(v.name, 64);
+  const mem = pair(v.mem);
+  if (!name && util === null && !mem) return null;
+  return { name, util: util === null ? null : Math.max(0, Math.min(100, util)), mem };
+};
 
 /** 上报虽然验过签，也只留认识的字段；链路只留到其他 relay 的。 */
 function clean(d, node, names) {
@@ -224,6 +232,8 @@ function clean(d, node, names) {
       load: Array.isArray(h.load) ? h.load.slice(0, 3).map(num) : null,
       mem: pair(h.mem), swap: pair(h.swap), disk: pair(h.disk),
       net: { rx: num(net.rx), tx: num(net.tx), rx_total: num(net.rx_total), tx_total: num(net.tx_total) },
+      // 最多 4 块 GPU：型号、利用率、显存。序列号、UUID、PCI 一律丢掉
+      gpus: (Array.isArray(h.gpus) ? h.gpus : []).map(gpu).filter(Boolean).slice(0, 4),
     },
     et: {
       ok: et.ok === true, version: str(et.version, 32), devices: num(et.devices),
