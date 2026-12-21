@@ -248,7 +248,7 @@ The Worker answers on the join host and on every `<name>.<edge_zone>` bound to i
 | `GET /v1/pair/<id>` | The pairing ciphertext, once. `<id>` is the first 32 hex digits of the code's sha256. 20 attempts per IP per 10 minutes |
 | `GET /v1/probe` | The public snapshot: relays by region, devices by anonymous id, links, availability. Cached 10 seconds, CORS open |
 | `GET /v1/probe/link?a=&b=` | 24 hours of latency between two relays, both directions |
-| `POST /v1/probe/report` | Signed reports from relays and devices (`X-Probe-Node`, `X-Probe-Ts`, `X-Probe-Sig`). At most 16 KiB, clock skew at most 5 minutes |
+| `POST /v1/probe/report` | Signed reports from relays and devices (`X-Probe-Node`, `X-Probe-Ts`, `X-Probe-Sig`). At most 16 KiB, clock skew at most 5 minutes. A relay `host` may include `gpus`: up to four `{name, util, mem}` entries (`util` is 0–100 or null, `mem` is `[used, total]` bytes or null). The Worker keeps only those fields |
 | `GET /favicon.svg`, `/assets/*` | The probe page's files |
 | any path on `<name>.<edge_zone>` | A page that checks whether `<name><local_suffix>` answers on the local network and goes there if it does |
 

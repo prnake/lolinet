@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { ago } from "../data/format";
 import { Cursor, Meter, StatusDot, swarmVar } from "../ui";
 import { bytes, dayLabel, duration, percent, rate, relayLabel } from "./model";
@@ -42,6 +42,24 @@ export function RelayCard({ r, color, now, focused }: { r: ProbeRelay; color: nu
         <Gauge label="硬盘" value={disk} tone={tone(disk, 0.9)}>
           {bytes(h?.disk?.[0])} / {bytes(h?.disk?.[1], 0)}
         </Gauge>
+        {(h?.gpus ?? []).filter(Boolean).map((g, i) => {
+          const util = g.util ?? null;
+          const vram = ratio(g.mem);
+          const name = g.name ? g.name.replace(/\(R\)|\(TM\)/g, "").replace(/\s+/g, " ").trim() : null;
+          const many = (h?.gpus?.length ?? 0) > 1;
+          return (
+            <Fragment key={i}>
+              <Gauge label="GPU" value={util !== null ? util / 100 : null} tone={tone(util, 80)}>
+                {util !== null ? `${util.toFixed(1)}%` : "—"}
+                {name ? <span className="rcard__dim"> · {name}</span> : null}
+                {many ? <span className="rcard__dim"> · {i + 1}</span> : null}
+              </Gauge>
+              <Gauge label="显存" value={vram} tone={tone(vram, 0.9)}>
+                {bytes(g.mem?.[0])} / {bytes(g.mem?.[1], 0)}
+              </Gauge>
+            </Fragment>
+          );
+        })}
         <Line label="网络">
           <span className="rcard__io">↓ {rate(h?.net.rx)}</span>
           <span className="rcard__io">↑ {rate(h?.net.tx)}</span>
